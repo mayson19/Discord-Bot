@@ -1,6 +1,25 @@
 # Discord-Bot
 
-Bot de Discord en **Node.js** con **discord.js v14**. Por ahora no tiene funciones: solo se conecta y aparece en línea.
+Bot de Discord en **Node.js** con **discord.js v14**.
+
+## Comandos
+
+| Comando | Qué hace |
+|---|---|
+| `/game formato jugador1 jugador2 …` | Crea una partida con dos equipos aleatorios. Formatos: 2s, 4s, 6s, 8s y 10s. |
+| `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
+| `/ranking` | Muestra la clasificación del servidor. |
+
+### Cómo funcionan las partidas
+
+1. `/game` reparte a los jugadores en dos equipos al azar y publica un mensaje con los equipos.
+2. Al acabar, quien creó la partida (o un admin con *Gestionar servidor*) pulsa **📝 Poner resultado** y escribe las rondas de cada equipo. También puede **Cancelar** la partida.
+3. Puntos, siendo *diferencia* las rondas de ventaja del ganador:
+   - Cada jugador del equipo ganador: **+1000 + 50 × diferencia**
+   - Cada jugador del equipo perdedor: **−500 − 50 × diferencia**
+   - Ejemplo 5-1: ganadores +1200, perdedores −700.
+
+Los puntos se guardan en `data/db.json`. Si borras ese archivo, se reinician.
 
 ## 1. Crear el bot en Discord
 

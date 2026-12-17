@@ -3,15 +3,27 @@ const { Events, MessageFlags } = require('discord.js');
 module.exports = {
   name: Events.InteractionCreate,
   async execute(interaction, client) {
-    if (!interaction.isChatInputCommand()) return;
-    const command = client.commands.get(interaction.commandName);
-    if (!command) return;
+    let command;
+    let run;
+
+    if (interaction.isChatInputCommand()) {
+      command = client.commands.get(interaction.commandName);
+      run = () => command.execute(interaction, client);
+    } else if (interaction.isButton() || interaction.isModalSubmit()) {
+      // Los customId tienen la forma "comando:acción:dato", p. ej. "game:resultado:12"
+      const [name, ...args] = interaction.customId.split(':');
+      command = client.commands.get(name);
+      const handler = interaction.isButton() ? command?.handleButton : command?.handleModal;
+      if (!handler) return;
+      run = () => handler(interaction, args, client);
+    }
+    if (!command || !run) return;
 
     try {
-      await command.execute(interaction, client);
+      await run();
     } catch (err) {
-      console.error(`Error en /${interaction.commandName}:`, err);
-      const reply = { content: '❌ Ha ocurrido un error al ejecutar el comando.', flags: MessageFlags.Ephemeral };
+      console.error(`Error en ${interaction.commandName ?? interaction.customId}:`, err);
+      const reply = { content: '❌ Ha ocurrido un error.', flags: MessageFlags.Ephemeral };
       if (interaction.replied || interaction.deferred) await interaction.followUp(reply).catch(() => {});
       else await interaction.reply(reply).catch(() => {});
     }

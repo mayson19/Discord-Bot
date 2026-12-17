@@ -1,0 +1,171 @@
+const {
+  SlashCommandBuilder, InteractionContextType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
+  ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags, PermissionFlagsBits,
+} = require('discord.js');
+const db = require('../../db');
+
+// Puntuación
+const WIN_POINTS = 1000;
+const LOSS_POINTS = 500;
+const POINTS_PER_ROUND = 50;
+
+const FORMATS = [2, 4, 6, 8, 10];
+const MAX_PLAYERS = Math.max(...FORMATS);
+
+const builder = new SlashCommandBuilder()
+  .setName('game')
+  .setDescription('Crea una partida con equipos aleatorios')
+  .setContexts(InteractionContextType.Guild)
+  .addIntegerOption((o) =>
+    o.setName('formato').setDescription('Número total de jugadores').setRequired(true)
+      .addChoices(...FORMATS.map((n) => ({ name: `${n}s (${n / 2} vs ${n / 2})`, value: n }))),
+  );
+for (let i = 1; i <= MAX_PLAYERS; i++) {
+  builder.addUserOption((o) => o.setName(`jugador${i}`).setDescription(`Jugador ${i}`).setRequired(i <= 2));
+}
+
+function shuffle(array) {
+  const a = [...array];
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
+const mentionList = (ids) => ids.map((id) => `<@${id}>`).join('\n');
+const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
+
+function gameEmbed(game) {
+  const embed = new EmbedBuilder()
+    .setTitle(`🎮 Partida #${game.id} · ${game.format}s`)
+    .addFields(
+      { name: '🔵 Team 1', value: mentionList(game.teams[0]), inline: true },
+      { name: '🔴 Team 2', value: mentionList(game.teams[1]), inline: true },
+    );
+  if (game.status === 'abierta') embed.setColor(0x5865f2).setFooter({ text: 'Esperando resultado…' });
+  if (game.status === 'cancelada') embed.setColor(0x99aab5).setFooter({ text: 'Partida cancelada' });
+  if (game.status === 'terminada') {
+    const [r1, r2] = game.result;
+    embed.setColor(0x57f287).setDescription(`**Resultado: Team 1 ${r1} - ${r2} Team 2**`).setFooter({ text: 'Partida terminada' });
+  }
+  return embed;
+}
+
+function gameButtons(game) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`game:resultado:${game.id}`).setLabel('Poner resultado').setEmoji('📝').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`game:cancelar:${game.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Danger),
+  );
+}
+
+/** Solo el creador de la partida o alguien con "Gestionar servidor" puede cerrarla. */
+function canManage(interaction, game) {
+  return interaction.user.id === game.creatorId || interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild);
+}
+
+async function checkOpenGame(interaction, game) {
+  const error = !game ? 'Esa partida no existe.'
+    : game.status !== 'abierta' ? 'Esa partida ya está cerrada.'
+    : !canManage(interaction, game) ? 'Solo quien creó la partida o un admin puede hacer esto.'
+    : null;
+  if (error) await interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
+  return !error;
+}
+
+module.exports = {
+  data: builder,
+
+  async execute(interaction) {
+    const format = interaction.options.getInteger('formato');
+    const users = [];
+    for (let i = 1; i <= MAX_PLAYERS; i++) {
+      const user = interaction.options.getUser(`jugador${i}`);
+      if (user) users.push(user);
+    }
+
+    const ids = users.map((u) => u.id);
+    const error = users.some((u) => u.bot) ? 'Los bots no pueden jugar.'
+      : new Set(ids).size !== ids.length ? 'Hay jugadores repetidos.'
+      : ids.length !== format ? `Para un ${format}s necesitas **${format}** jugadores y has puesto **${ids.length}**.`
+      : null;
+    if (error) return interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
+
+    const shuffled = shuffle(ids);
+    const game = db.createGame({
+      guildId: interaction.guildId,
+      channelId: interaction.channelId,
+      creatorId: interaction.user.id,
+      format,
+      teams: [shuffled.slice(0, format / 2), shuffled.slice(format / 2)],
+      status: 'abierta',
+      createdAt: Date.now(),
+    });
+
+    await interaction.reply({ embeds: [gameEmbed(game)], components: [gameButtons(game)] });
+  },
+
+  async handleButton(interaction, [action, id]) {
+    const game = db.getGame(id);
+    if (!(await checkOpenGame(interaction, game))) return;
+
+    if (action === 'cancelar') {
+      db.updateGame(game.id, { status: 'cancelada' });
+      return interaction.update({ embeds: [gameEmbed(game)], components: [] });
+    }
+
+    if (action === 'resultado') {
+      const input = (team) =>
+        new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId(`team${team}`).setLabel(`Rondas ganadas por el Team ${team}`)
+            .setStyle(TextInputStyle.Short).setPlaceholder('Ej: 5').setMinLength(1).setMaxLength(3).setRequired(true),
+        );
+      const modal = new ModalBuilder()
+        .setCustomId(`game:resultado:${game.id}`)
+        .setTitle(`Resultado partida #${game.id}`)
+        .addComponents(input(1), input(2));
+      return interaction.showModal(modal);
+    }
+  },
+
+  async handleModal(interaction, [, id]) {
+    const game = db.getGame(id);
+    if (!(await checkOpenGame(interaction, game))) return;
+
+    const r1 = Number(interaction.fields.getTextInputValue('team1').trim());
+    const r2 = Number(interaction.fields.getTextInputValue('team2').trim());
+    if (![r1, r2].every((n) => Number.isInteger(n) && n >= 0)) {
+      return interaction.reply({ content: '❌ Las rondas tienen que ser números enteros (0 o más).', flags: MessageFlags.Ephemeral });
+    }
+    if (r1 === r2) {
+      return interaction.reply({ content: '❌ No puede haber empate: un equipo tiene que ganar.', flags: MessageFlags.Ephemeral });
+    }
+
+    const diff = Math.abs(r1 - r2);
+    const winnerIdx = r1 > r2 ? 0 : 1;
+    const winners = game.teams[winnerIdx];
+    const losers = game.teams[1 - winnerIdx];
+    const winDelta = WIN_POINTS + POINTS_PER_ROUND * diff;
+    const lossDelta = -(LOSS_POINTS + POINTS_PER_ROUND * diff);
+
+    const changes = {};
+    for (const uid of winners) changes[uid] = winDelta;
+    for (const uid of losers) changes[uid] = lossDelta;
+    db.addPoints(game.guildId, changes);
+    db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, finishedAt: Date.now() });
+
+    // Actualiza el mensaje original de la partida y quita los botones
+    await interaction.update({ embeds: [gameEmbed(game)], components: [] });
+
+    const line = (uid) => `<@${uid}> **${signed(changes[uid])}** → ${db.getPoints(game.guildId, uid)} pts`;
+    const results = new EmbedBuilder()
+      .setColor(0xfee75c)
+      .setTitle(`🏆 Gana el Team ${winnerIdx + 1} (${r1} - ${r2})`)
+      .addFields(
+        { name: '✅ Ganadores', value: winners.map(line).join('\n') },
+        { name: '❌ Perdedores', value: losers.map(line).join('\n') },
+      )
+      .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
+    await interaction.followUp({ embeds: [results] });
+  },
+};
