@@ -7,6 +7,9 @@ const db = require('../../db');
 const { canOpenSettings, isAdmin } = require('../../permissions');
 const { setResult, voidGame, parseResult } = require('../../games');
 const { syncTop3 } = require('../../top3');
+const { log } = require('../../log');
+const { sendBackup } = require('../../backup');
+const { ensureStaffChannels } = require('../../staffChannels');
 
 // Panel de administración privado (solo lo ve quien lo abre). Todo va en un único mensaje que se
 // actualiza al navegar. Los customId tienen la forma "settings:acción:dato".
@@ -25,6 +28,7 @@ const SECTIONS = [
   { value: 'puntos', label: 'Puntos', emoji: '🎯', description: 'Puntos por ganar/perder y reiniciar ranking' },
   { value: 'jugadores', label: 'Jugadores', emoji: '👥', description: 'Cambiar puntos o quitar a alguien de la tabla' },
   { value: 'partidas', label: 'Partidas', emoji: '🎮', description: 'Corregir o anular resultados recientes' },
+  { value: 'canales', label: 'Registro y copias', emoji: '📋', description: 'Canales privados del staff y copias de seguridad' },
 ];
 
 function navRow(current) {
@@ -125,6 +129,7 @@ function pointsView(guild) {
       { name: '✅ Por ganar', value: `+${fmt(c.winPoints)}`, inline: true },
       { name: '❌ Por perder', value: `−${fmt(c.lossPoints)}`, inline: true },
       { name: '➕ Por ronda de diferencia', value: `±${fmt(c.roundPoints)}`, inline: true },
+      { name: '🔥 Rachas', value: c.streakBonus > 0 ? `**+${fmt(c.streakBonus)}** extra por victoria a partir de **${c.streakFrom}** victorias seguidas` : '*Desactivadas* (bonus a 0)' },
       { name: 'Ejemplos', value: `${ex(5, 1)}\n${ex(5, 4)}` },
     );
   const row = new ActionRowBuilder().addComponents(
@@ -227,6 +232,27 @@ function confirmView(title, text, confirmId, cancelSection) {
   return { embeds: [embed], components: [row] };
 }
 
+function channelsView(guild) {
+  const c = db.getConfig(guild.id);
+  const last = db.getMeta('lastBackupAt');
+  const ch = (id) => (id && guild.channels.cache.has(id) ? `<#${id}>` : '⚠️ *No existe*');
+  const embed = baseEmbed('📋 Registro y copias de seguridad')
+    .setDescription('Canales privados que solo ven los admins y el staff.')
+    .addFields(
+      { name: '📋 Registro', value: `${ch(c.logChannel)}
+Resultados, cambios de puntos, ajustes y quién los hizo.`, inline: true },
+      { name: '💾 Copias', value: `${ch(c.backupChannel)}
+Una copia al día de todos los puntos.`, inline: true },
+      { name: 'Última copia', value: last ? `<t:${Math.floor(last / 1000)}:R>` : '*Todavía ninguna*' },
+      { name: 'Restaurar una copia', value: 'Usa `/restaurar` y adjunta el archivo de la copia (solo admins).' },
+    );
+  const row = new ActionRowBuilder().addComponents(
+    button('backup-now', 'Hacer copia ahora', ButtonStyle.Primary, '💾'),
+    button('channels-fix', 'Revisar canales', ButtonStyle.Secondary, '🔧'),
+  );
+  return { embeds: [embed], components: [navRow('canales'), row] };
+}
+
 function sectionView(section, interaction) {
   const { guild, member } = interaction;
   switch (section) {
@@ -235,6 +261,7 @@ function sectionView(section, interaction) {
     case 'puntos': return pointsView(guild);
     case 'jugadores': return playersView(guild);
     case 'partidas': return gamesView(guild);
+    case 'canales': return channelsView(guild);
     default: return homeView(guild);
   }
 }
@@ -287,11 +314,16 @@ module.exports = {
         const old = db.getConfig(guild.id).top3Role;
         const role = interaction.values[0] ?? null;
         db.setConfig(guild.id, { top3Role: role });
+        log(guild, { title: '🏆 Rol TOP 3 cambiado', text: role ? `<@&${role}>` : 'Desactivado', user: interaction.member });
         const warning = role !== old ? await syncTop3(guild, old) : null;
         return show(interaction, top3View(guild), withWarning(role ? '✅ Rol de TOP 3 guardado y repartido.' : '✅ Rol de TOP 3 desactivado.', warning));
       }
       db.setConfig(guild.id, { [arg]: interaction.values });
-      return show(interaction, rolesView(guild, interaction.member), '✅ Roles guardados.');
+      const labels = { staffRoles: 'Staff', playerRoles: 'Crean partidas', managerRoles: 'Gestionan partidas' };
+      log(guild, { title: `🛡️ Roles cambiados: ${labels[arg]}`, text: roleList(interaction.values), user: interaction.member });
+      let warning = null;
+      if (arg === 'staffRoles') await ensureStaffChannels(guild).catch(() => { warning = 'No pude actualizar quién ve los canales privados.'; });
+      return show(interaction, rolesView(guild, interaction.member), withWarning('✅ Roles guardados.', warning));
     }
 
     if (action === 'player') return show(interaction, await playerView(guild, interaction.values[0]));
@@ -314,14 +346,26 @@ module.exports = {
         if (!role) return show(interaction, top3View(guild), '⚠️ No pude crear el rol. ¿Tengo el permiso **Gestionar roles**?');
         const old = c.top3Role;
         db.setConfig(guild.id, { top3Role: role.id });
+        log(guild, { title: '🏆 Rol TOP 3 creado', text: `${role}`, user: interaction.member });
         const warning = await syncTop3(guild, old);
         return show(interaction, top3View(guild), withWarning(`✅ He creado ${role} y se lo he dado al top 3.`, warning));
       }
       case 'top3-off': {
         const old = c.top3Role;
         db.setConfig(guild.id, { top3Role: null });
+        log(guild, { title: '🏆 Rol TOP 3 desactivado', user: interaction.member });
         const warning = await syncTop3(guild, old);
         return show(interaction, top3View(guild), withWarning('✅ Rol de TOP 3 desactivado y retirado.', warning));
+      }
+
+      // --- Registro y copias
+      case 'backup-now': {
+        const err = await sendBackup(guild, `Copia manual (por ${interaction.member.displayName})`);
+        return show(interaction, channelsView(guild), err ? `⚠️ ${err} Pulsa «Revisar canales».` : '✅ Copia enviada al canal de copias.');
+      }
+      case 'channels-fix': {
+        const ok = await ensureStaffChannels(guild).then(() => true, () => false);
+        return show(interaction, channelsView(guild), ok ? '✅ Canales privados revisados (creados si faltaban y con los permisos al día).' : '⚠️ No pude crear los canales. ¿Tengo el permiso **Gestionar canales**?');
       }
 
       // --- Puntos
@@ -330,11 +374,15 @@ module.exports = {
           textInput('win', 'Puntos por ganar', c.winPoints),
           textInput('loss', 'Puntos que se restan por perder', c.lossPoints),
           textInput('round', 'Puntos por cada ronda de diferencia', c.roundPoints),
+          textInput('streakFrom', 'Racha: victorias seguidas para el bonus', c.streakFrom),
+          textInput('streakBonus', 'Racha: puntos extra por victoria (0 = no)', c.streakBonus),
         ));
       case 'reset':
         return show(interaction, confirmView('Reiniciar ranking', 'Se pondrán a **cero los puntos de todos** los jugadores.\nLas partidas jugadas se mantienen en el historial.\n\n**No se puede deshacer.**', 'reset-confirm', 'puntos'));
       case 'reset-confirm': {
+        await sendBackup(guild, 'Copia antes de reiniciar el ranking');
         db.resetPoints(guild.id);
+        log(guild, { title: '🔄 Ranking reiniciado', text: 'Se ha guardado una copia justo antes en el canal de copias.', user: interaction.member, type: 'danger' });
         const warning = await syncTop3(guild);
         return show(interaction, pointsView(guild), withWarning('✅ Ranking reiniciado.', warning));
       }
@@ -349,6 +397,7 @@ module.exports = {
       case 'player-remove':
         return show(interaction, confirmView('Quitar de la tabla', `Se quitará a <@${arg}> del ranking y perderá sus puntos.\nSi vuelve a jugar, aparecerá otra vez.`, `player-remove-confirm:${arg}`, 'jugadores'));
       case 'player-remove-confirm': {
+        log(guild, { title: '🗑️ Jugador quitado de la tabla', text: `<@${arg}> (tenía ${fmt(db.getPoints(guild.id, arg))} pts)`, user: interaction.member, type: 'warn' });
         db.removePlayer(guild.id, arg);
         const warning = await syncTop3(guild);
         return show(interaction, playersView(guild), withWarning(`✅ <@${arg}> quitado de la tabla.`, warning));
@@ -366,7 +415,10 @@ module.exports = {
         return show(interaction, confirmView(`Anular partida #${arg}`, 'Se **devolverán los puntos** que dio esta partida y dejará de contar en las estadísticas.\nPodrás restaurarla después poniendo un resultado.', `game-void-confirm:${arg}`, 'partidas'));
       case 'game-void-confirm': {
         const g = db.getGame(arg);
-        if (g.status === 'terminada') voidGame(g);
+        if (g.status === 'terminada') {
+          voidGame(g);
+          log(guild, { title: `🚫 Partida #${arg} anulada`, text: `Tenía ${g.result[0]} - ${g.result[1]}. Puntos devueltos.`, user: interaction.member, type: 'danger' });
+        }
         const warning = await syncTop3(guild);
         return show(interaction, gameView(guild, arg), withWarning(`✅ Partida #${arg} anulada y puntos devueltos.`, warning));
       }
@@ -382,8 +434,16 @@ module.exports = {
       const winPoints = toInt(interaction.fields.getTextInputValue('win'), 0, 1_000_000);
       const lossPoints = toInt(interaction.fields.getTextInputValue('loss'), 0, 1_000_000);
       const roundPoints = toInt(interaction.fields.getTextInputValue('round'), 0, 1_000_000);
-      if ([winPoints, lossPoints, roundPoints].includes(null)) return error('Los puntos tienen que ser números enteros entre 0 y 1.000.000.');
-      db.setConfig(guild.id, { winPoints, lossPoints, roundPoints });
+      const streakFrom = toInt(interaction.fields.getTextInputValue('streakFrom'), 2, 100);
+      const streakBonus = toInt(interaction.fields.getTextInputValue('streakBonus'), 0, 1_000_000);
+      if (streakFrom === null) return error('Las victorias seguidas para la racha tienen que ser un número entre 2 y 100.');
+      if ([winPoints, lossPoints, roundPoints, streakBonus].includes(null)) return error('Los puntos tienen que ser números enteros entre 0 y 1.000.000.');
+      db.setConfig(guild.id, { winPoints, lossPoints, roundPoints, streakFrom, streakBonus });
+      log(guild, {
+        title: '🎯 Valores de puntos cambiados',
+        text: `Ganar +${fmt(winPoints)} · Perder −${fmt(lossPoints)} · Ronda ±${fmt(roundPoints)}\nRacha: +${fmt(streakBonus)} desde ${streakFrom} victorias seguidas`,
+        user: interaction.member,
+      });
       return show(interaction, pointsView(guild), '✅ Puntos guardados. Se aplicarán a las próximas partidas.');
     }
 
@@ -393,7 +453,9 @@ module.exports = {
       const n = toInt(raw.replace(/^\+/, ''), -1_000_000_000, 1_000_000_000);
       if (n === null) return error('Escribe un número, por ejemplo 1500, +200 o -200.');
       const value = relative ? db.getPoints(guild.id, arg) + n : n;
+      const before = db.getPoints(guild.id, arg);
       db.setPoints(guild.id, arg, value);
+      log(guild, { title: '✏️ Puntos cambiados a mano', text: `<@${arg}>: ${fmt(before)} → **${fmt(value)}**`, user: interaction.member, type: 'warn' });
       const warning = await syncTop3(guild);
       return show(interaction, await playerView(guild, arg), withWarning(`✅ Puntos de <@${arg}> cambiados a **${fmt(value)}**.`, warning));
     }
@@ -401,7 +463,10 @@ module.exports = {
     if (action === 'game-edit') {
       const parsed = parseResult(interaction.fields.getTextInputValue('team1'), interaction.fields.getTextInputValue('team2'));
       if (typeof parsed === 'string') return error(parsed);
-      setResult(db.getGame(arg), ...parsed);
+      const g = db.getGame(arg);
+      const before = g.status === 'anulada' ? 'anulada' : `${g.result[0]} - ${g.result[1]}`;
+      setResult(g, ...parsed);
+      log(guild, { title: `✏️ Resultado corregido · partida #${arg}`, text: `${before} → **${parsed[0]} - ${parsed[1]}** (puntos recalculados)`, user: interaction.member, type: 'warn' });
       const warning = await syncTop3(guild);
       return show(interaction, gameView(guild, arg), withWarning(`✅ Resultado de la partida #${arg} cambiado a **${parsed[0]} - ${parsed[1]}**. Puntos recalculados.`, warning));
     }

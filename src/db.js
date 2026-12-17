@@ -6,7 +6,7 @@ const path = require('node:path');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {} };
+let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, meta: {} };
 
 // Configuración por defecto de cada servidor (se cambia con /settings)
 const DEFAULT_CONFIG = {
@@ -17,6 +17,10 @@ const DEFAULT_CONFIG = {
   winPoints: 1000,
   lossPoints: 500,
   roundPoints: 50,
+  streakFrom: 3, // a partir de cuántas victorias seguidas hay bonus
+  streakBonus: 100, // puntos extra por victoria mientras dure la racha
+  logChannel: null, // canal privado de registro (lo crea el bot)
+  backupChannel: null, // canal privado de copias de seguridad (lo crea el bot)
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 
@@ -88,6 +92,46 @@ module.exports = {
     return stats;
   },
   countGames: (guildId) => Object.values(db.games).filter((g) => g.guildId === guildId && g.status === 'terminada').length,
+  /**
+   * Partidas terminadas de un jugador, de más reciente a más antigua: [{ game, won, team }].
+   * Con beforeId, solo las anteriores a esa partida.
+   */
+  playerHistory(guildId, userId, beforeId = Infinity) {
+    return Object.values(db.games)
+      .filter((g) => g.guildId === guildId && g.status === 'terminada' && g.id < beforeId && g.teams.flat().includes(userId))
+      .sort((a, b) => b.id - a.id)
+      .map((g) => {
+        const team = g.teams[0].includes(userId) ? 0 : 1;
+        return { game: g, team, won: (g.result[0] > g.result[1] ? 0 : 1) === team };
+      });
+  },
+  // --- Colas (/cola)
+  createQueue(data) {
+    const id = String((db.meta.nextQueueId = (db.meta.nextQueueId ?? 0) + 1));
+    db.queues[id] = { id, ...data };
+    save();
+    return db.queues[id];
+  },
+  getQueue: (id) => db.queues[id] ?? null,
+  updateQueue(id, changes) {
+    Object.assign(db.queues[id], changes);
+    save();
+    return db.queues[id];
+  },
+  // --- Copias de seguridad
+  getMeta: (k) => db.meta[k],
+  setMeta(k, v) {
+    db.meta[k] = v;
+    save();
+  },
+  /** Contenido completo de la base de datos (para la copia de seguridad). */
+  exportAll: () => JSON.stringify(db, null, 2),
+  /** Sustituye toda la base de datos por una copia. */
+  importAll(data) {
+    if (!data || typeof data !== 'object' || !data.games || !data.points) throw new Error('El archivo no es una copia válida del bot.');
+    db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, meta: {}, ...data };
+    save();
+  },
   getTop3Holders: (guildId) => db.top3[guildId] ?? [],
   setTop3Holders(guildId, ids) {
     db.top3[guildId] = ids;

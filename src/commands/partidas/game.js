@@ -6,6 +6,9 @@ const db = require('../../db');
 const { canCreateGame, canManageGame } = require('../../permissions');
 const { setResult, parseResult } = require('../../games');
 const { syncTop3 } = require('../../top3');
+const { makeTeams, sumPoints } = require('../../teams');
+const { log } = require('../../log');
+const { notifyPlayers } = require('../../notify');
 
 const FORMATS = [2, 4, 6, 8, 10];
 const MAX_PLAYERS = Math.max(...FORMATS);
@@ -17,41 +20,26 @@ const builder = new SlashCommandBuilder()
   .addIntegerOption((o) =>
     o.setName('formato').setDescription('Número total de jugadores').setRequired(true)
       .addChoices(...FORMATS.map((n) => ({ name: `${n}s (${n / 2} vs ${n / 2})`, value: n }))),
+  )
+  .addStringOption((o) =>
+    o.setName('equipos').setDescription('Cómo repartir los equipos (por defecto, aleatorios)')
+      .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por puntos', value: 'equilibrado' }),
   );
 for (let i = 1; i <= MAX_PLAYERS; i++) {
   builder.addUserOption((o) => o.setName(`jugador${i}`).setDescription(`Jugador ${i}`).setRequired(i <= 2));
-}
-
-function shuffle(array) {
-  const a = [...array];
-  for (let i = a.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [a[i], a[j]] = [a[j], a[i]];
-  }
-  return a;
-}
-
-/** Reparte a los jugadores en dos equipos al azar. Si se pasan equipos anteriores, intenta no repetirlos. */
-function randomTeams(ids, previous) {
-  const key = (teams) => teams.map((t) => [...t].sort().join(',')).sort().join('|');
-  let teams;
-  for (let tries = 0; tries < 20; tries++) {
-    const s = shuffle(ids);
-    teams = [s.slice(0, ids.length / 2), s.slice(ids.length / 2)];
-    if (!previous || key(teams) !== key(previous)) break; // en 2s no hay otra combinación posible
-  }
-  return teams;
 }
 
 const mentionList = (ids) => ids.map((id) => `<@${id}>`).join('\n');
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
 function gameEmbed(game) {
+  const balanced = game.mode === 'equilibrado';
+  const pts = (i) => (balanced && game.teamPoints ? `\n*${game.teamPoints[i].toLocaleString('es-ES')} pts*` : '');
   const embed = new EmbedBuilder()
-    .setTitle(`🎮 Partida #${game.id} · ${game.format}s`)
+    .setTitle(`🎮 Partida #${game.id} · ${game.format}s${balanced ? ' · ⚖️ Equilibrada' : ''}`)
     .addFields(
-      { name: '🔵 Team 1', value: mentionList(game.teams[0]), inline: true },
-      { name: '🔴 Team 2', value: mentionList(game.teams[1]), inline: true },
+      { name: '🔵 Team 1', value: mentionList(game.teams[0]) + pts(0), inline: true },
+      { name: '🔴 Team 2', value: mentionList(game.teams[1]) + pts(1), inline: true },
     );
   if (game.status === 'abierta') embed.setColor(0xd4d4d8).setFooter({ text: 'Esperando resultado…' });
   if (game.status === 'cancelada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida cancelada' });
@@ -79,13 +67,15 @@ function rematchButtons(game) {
 }
 
 /** Crea una partida nueva. Devuelve la partida y el mensaje con los equipos listo para enviar. */
-function newGame(interaction, { creatorId, format, teams, previousGameId }) {
+function newGame(interaction, { creatorId, format, teams, previousGameId, mode = 'aleatorio' }) {
   const game = db.createGame({
     guildId: interaction.guildId,
     channelId: interaction.channelId,
     creatorId,
     format,
     teams,
+    mode,
+    teamPoints: teams.map((t) => sumPoints(interaction.guildId, t)),
     previousGameId,
     status: 'abierta',
     createdAt: Date.now(),
@@ -107,6 +97,7 @@ async function checkOpenGame(interaction, game) {
 
 module.exports = {
   data: builder,
+  newGame,
 
   async execute(interaction) {
     if (!canCreateGame(interaction.member, interaction.guildId)) {
@@ -126,7 +117,8 @@ module.exports = {
       : null;
     if (error) return interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
 
-    const { payload } = newGame(interaction, { creatorId: interaction.user.id, format, teams: randomTeams(ids) });
+    const mode = interaction.options.getString('equipos') ?? 'aleatorio';
+    const { payload } = newGame(interaction, { creatorId: interaction.user.id, format, mode, teams: makeTeams(ids, { mode, guildId: interaction.guildId }) });
     await interaction.reply(payload);
   },
 
@@ -140,9 +132,10 @@ module.exports = {
         : null;
       if (error) return interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
 
-      const teams = action === 'revancha' ? game.teams : randomTeams(game.teams.flat(), game.teams);
+      const mode = game.mode ?? 'aleatorio';
+      const teams = action === 'revancha' ? game.teams : makeTeams(game.teams.flat(), { mode, guildId: game.guildId, previous: game.teams });
       const { game: next, payload } = newGame(interaction, {
-        creatorId: game.creatorId, format: game.format, teams, previousGameId: game.id,
+        creatorId: game.creatorId, format: game.format, teams, mode, previousGameId: game.id,
       });
       db.updateGame(game.id, { nextGameId: next.id });
 
@@ -163,6 +156,7 @@ module.exports = {
 
     if (action === 'cancelar') {
       db.updateGame(game.id, { status: 'cancelada' });
+      log(interaction.guild, { title: `🗑️ Partida #${game.id} cancelada`, user: interaction.member, type: 'warn' });
       return interaction.update({ embeds: [gameEmbed(game)], components: [] });
     }
 
@@ -187,14 +181,15 @@ module.exports = {
     const parsed = parseResult(interaction.fields.getTextInputValue('team1'), interaction.fields.getTextInputValue('team2'));
     if (typeof parsed === 'string') return interaction.reply({ content: `❌ ${parsed}`, flags: MessageFlags.Ephemeral });
     const [r1, r2] = parsed;
-    const { changes, winnerIdx, diff } = setResult(game, r1, r2);
+    const before = { ranking: db.getRanking(game.guildId), top3: db.getTop3Holders(game.guildId) };
+    const { changes, winnerIdx, diff, streaks } = setResult(game, r1, r2);
     const winners = game.teams[winnerIdx];
     const losers = game.teams[1 - winnerIdx];
 
     // Actualiza el mensaje original de la partida y quita los botones
     await interaction.update({ embeds: [gameEmbed(game)], components: [] });
 
-    const line = (uid) => `<@${uid}> **${signed(changes[uid])}** → ${db.getPoints(game.guildId, uid)} pts`;
+    const line = (uid) => `<@${uid}> **${signed(changes[uid])}** → ${db.getPoints(game.guildId, uid)} pts${streaks[uid] ? ` · 🔥 racha de ${streaks[uid]}` : ''}`;
     const results = new EmbedBuilder()
       .setColor(0xe8c66a)
       .setTitle(`🏆 Gana el Team ${winnerIdx + 1} (${r1} - ${r2})`)
@@ -205,5 +200,15 @@ module.exports = {
       .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
     await interaction.followUp({ embeds: [results], components: [rematchButtons(game)] });
     await syncTop3(interaction.guild);
+    // Mensaje privado a cada jugador (sin hacer esperar al resto)
+    notifyPlayers(interaction.guild, db.getGame(game.id), before)
+      .then((failed) => failed && console.log(`[md] ${failed} jugador(es) con los MD cerrados en la partida #${game.id}`))
+      .catch((e) => console.error('[md]', e));
+    log(interaction.guild, {
+      title: `🏁 Resultado partida #${game.id} · ${r1} - ${r2}`,
+      text: `**Ganadores:** ${winners.map((u) => `<@${u}> ${signed(changes[u])}`).join(', ')}\n**Perdedores:** ${losers.map((u) => `<@${u}> ${signed(changes[u])}`).join(', ')}`,
+      user: interaction.member,
+      type: 'ok',
+    });
   },
 };

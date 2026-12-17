@@ -1,5 +1,7 @@
 const { Events } = require('discord.js');
 const { registerCommands } = require('../registerCommands');
+const { ensureStaffChannels } = require('../staffChannels');
+const { scheduleBackups } = require('../backup');
 
 module.exports = {
   name: Events.ClientReady,
@@ -20,5 +22,16 @@ module.exports = {
     } catch (err) {
       console.error('❌ No se pudieron registrar los comandos (¿GUILD_ID correcto y el bot está en ese servidor?):', err.message);
     }
+
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild) return;
+    // Canales privados de staff (#📋-registro y #💾-copias) y copia de seguridad diaria
+    try {
+      await ensureStaffChannels(guild);
+      console.log('🔒 Canales privados de staff listos.');
+    } catch (err) {
+      console.error('❌ No pude crear los canales privados (¿tengo Gestionar canales?):', err.message);
+    }
+    scheduleBackups(guild);
   },
 };

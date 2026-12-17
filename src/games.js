@@ -1,15 +1,34 @@
 // Lógica de resultados compartida entre /game y el panel /settings.
 const db = require('./db');
 
-/** Calcula cuántos puntos gana/pierde cada jugador con el resultado r1-r2 (con la configuración actual). */
+/** Victorias seguidas de un jugador antes de una partida (0 si la última la perdió). */
+function streakBefore(guildId, userId, gameId) {
+  let n = 0;
+  for (const h of db.playerHistory(guildId, userId, gameId)) {
+    if (!h.won) break;
+    n++;
+  }
+  return n;
+}
+
+/**
+ * Calcula cuántos puntos gana/pierde cada jugador con el resultado r1-r2 (con la configuración actual).
+ * Los ganadores que llegan a una racha de `streakFrom` victorias seguidas (o más) suman `streakBonus` extra.
+ */
 function computeChanges(game, r1, r2) {
   const diff = Math.abs(r1 - r2);
   const winnerIdx = r1 > r2 ? 0 : 1;
-  const { winPoints, lossPoints, roundPoints } = db.getConfig(game.guildId);
+  const { winPoints, lossPoints, roundPoints, streakFrom, streakBonus } = db.getConfig(game.guildId);
   const changes = {};
-  for (const id of game.teams[winnerIdx]) changes[id] = winPoints + roundPoints * diff;
+  const streaks = {}; // userId -> racha con esta victoria (solo si da bonus)
+  for (const id of game.teams[winnerIdx]) {
+    const streak = streakBefore(game.guildId, id, game.id) + 1;
+    const bonus = streakBonus > 0 && streak >= streakFrom ? streakBonus : 0;
+    changes[id] = winPoints + roundPoints * diff + bonus;
+    if (bonus) streaks[id] = streak;
+  }
   for (const id of game.teams[1 - winnerIdx]) changes[id] = -(lossPoints + roundPoints * diff);
-  return { changes, winnerIdx, diff };
+  return { changes, winnerIdx, diff, streaks };
 }
 
 /** Deshace los puntos que dio una partida. */
@@ -22,10 +41,10 @@ function revertPoints(game) {
 /** Pone (o corrige) el resultado de una partida y reparte los puntos. */
 function setResult(game, r1, r2) {
   revertPoints(game);
-  const { changes, winnerIdx, diff } = computeChanges(game, r1, r2);
+  const { changes, winnerIdx, diff, streaks } = computeChanges(game, r1, r2);
   db.addPoints(game.guildId, changes);
-  db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, finishedAt: game.finishedAt ?? Date.now() });
-  return { changes, winnerIdx, diff };
+  db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, streaks, finishedAt: game.finishedAt ?? Date.now() });
+  return { changes, winnerIdx, diff, streaks };
 }
 
 /** Anula una partida terminada: devuelve los puntos y no cuenta para las estadísticas. */
@@ -43,4 +62,4 @@ function parseResult(t1, t2) {
   return [r1, r2];
 }
 
-module.exports = { setResult, voidGame, parseResult };
+module.exports = { setResult, voidGame, parseResult, streakBefore };

@@ -6,10 +6,13 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 
 | Comando | Qué hace |
 |---|---|
-| `/game formato jugador1 jugador2 …` | Crea una partida con dos equipos aleatorios. Formatos: 2s, 4s, 6s, 8s y 10s. |
+| `/game formato jugador1 jugador2 … [equipos]` | Crea una partida. Equipos **aleatorios** o **equilibrados** por puntos. Formatos: 2s, 4s, 6s, 8s y 10s. |
+| `/cola formato [equipos]` | Abre una cola con botón **Unirme**. Cuando se llena, crea la partida sola. |
+| `/perfil [usuario]` | Puntos, puesto, victorias, rachas, mejor compañero y últimas partidas. |
 | `/leaderboard` | Clasificación con podio, victorias, derrotas y porcentaje. |
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
+| `/restaurar archivo` | Restaura una copia de seguridad (solo admins). |
 | `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior. |
 | `/mute todos` · `/mute usuario` | Mutea en la llamada de voz **Among Us** (a todos o a una persona). |
 | `/unmute todos` · `/unmute usuario` | Desmutea. |
@@ -25,7 +28,16 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 3. Puntos (configurables en `/settings`), siendo *diferencia* las rondas de ventaja del ganador:
    - Cada jugador del equipo ganador: **+1000 + 50 × diferencia**
    - Cada jugador del equipo perdedor: **−500 − 50 × diferencia**
+   - **Rachas**: quien gana y llega a 3 victorias seguidas (o más) suma **+100** extra (configurable).
 4. El mensaje de resultados trae **🔁 Revancha** (mismos equipos) y **🔀 Rebarajar equipos**.
+5. A cada jugador le llega un **mensaje privado** con su resultado: puntos ganados o perdidos, puesto en la tabla (si sube o baja), racha, si gana o pierde el rol TOP 3, la tabla y un gif. Si alguien tiene los MD cerrados, simplemente no le llega.
+
+### Canales privados de staff
+
+Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que solo ven los admins y los roles de staff:
+
+- **📋-registro**: resultados, cancelaciones, cambios de puntos y de ajustes, y quién los hizo.
+- **💾-copias**: una copia de seguridad diaria de todos los puntos (archivo `.json`). Se restaura con `/restaurar`.
 
 ### Panel `/settings`
 
@@ -33,7 +45,8 @@ Mensaje privado con un menú de secciones. Lo pueden abrir quienes tengan **Gest
 
 - **🛡️ Roles y permisos**: roles de staff, roles que pueden crear partidas y roles que pueden gestionar cualquier partida.
 - **🏆 Rol TOP 3**: rol que el bot da automáticamente a los tres primeros (y quita al bajar). Se puede crear desde el panel. El rol del bot debe estar por encima.
-- **🎯 Puntos**: puntos por ganar, perder y por ronda; reiniciar el ranking.
+- **🎯 Puntos**: puntos por ganar, perder y por ronda, bonus de racha; reiniciar el ranking (antes guarda una copia).
+- **📋 Registro y copias**: ver los canales privados, hacer una copia al momento o volver a crear los canales.
 - **👥 Jugadores**: cambiar los puntos de alguien (valor exacto o `+200` / `-200`) o quitarlo de la tabla.
 - **🎮 Partidas**: corregir el resultado de las últimas partidas (recalcula los puntos) o anularlas (devuelve los puntos).
 
