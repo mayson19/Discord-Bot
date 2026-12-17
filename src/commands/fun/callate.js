@@ -1,5 +1,5 @@
 // /callate @usuario: le mueve a la llamada "CALLATE PESAO" (categoría "six seven"), el bot entra,
-// le dice "¡cállate, pesao!", sale, se borra la llamada y vuelve a donde estaba.
+// le dice "¡cállate, pesao!", sale, vuelve a donde estaba y se borran la llamada y la categoría.
 const path = require('node:path');
 const fs = require('node:fs');
 const { SlashCommandBuilder, InteractionContextType, ChannelType, PermissionFlagsBits: P, MessageFlags } = require('discord.js');
@@ -95,7 +95,14 @@ module.exports = {
       const fresh = channel && await guild.members.fetch(target.id).catch(() => null);
       if (fresh?.voice?.channelId === channel?.id && guild.channels.cache.get(origin.id)) await fresh.voice.setChannel(origin).catch(() => {});
     } finally {
-      if (channel) await channel.delete('Fin de /callate').catch(() => {});
+      if (channel) {
+        const categoryId = channel.parentId;
+        await channel.delete('Fin de /callate').catch(() => {});
+        // La categoría "six seven" también se borra si se ha quedado vacía
+        const category = guild.channels.cache.get(categoryId);
+        const empty = category && !guild.channels.cache.some((c) => c.parentId === categoryId);
+        if (empty) await category.delete('Fin de /callate').catch(() => {});
+      }
       busy.delete(guild.id);
     }
   },
