@@ -66,6 +66,7 @@ function gameEmbed(game) {
 function gameButtons(game) {
   return new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`game:resultado:${game.id}`).setLabel('Poner resultado').setEmoji('📝').setStyle(ButtonStyle.Success),
+    new ButtonBuilder().setCustomId(`game:mover:${game.id}`).setLabel('Mover a las calls').setEmoji('🔊').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`game:cancelar:${game.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Danger),
   );
 }
@@ -151,6 +152,11 @@ module.exports = {
         content: action === 'revancha' ? `🔁 **Revancha** con los mismos equipos (partida #${next.id})` : `🔀 **Equipos rebarajados** (partida #${next.id})`,
         ...payload,
       });
+    }
+
+    if (action === 'mover') {
+      if (!game || game.status !== 'abierta') return interaction.reply({ content: '❌ Esa partida ya está cerrada.', flags: MessageFlags.Ephemeral });
+      return require('./move').moveTeams(interaction, game);
     }
 
     if (!(await checkOpenGame(interaction, game))) return;
