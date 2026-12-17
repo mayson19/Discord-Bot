@@ -13,7 +13,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
 | `/restaurar archivo` | Restaura una copia de seguridad (solo admins). |
-| `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior. |
+| `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior. Al poner el resultado o cancelar la partida, el bot devuelve a todos a su llamada y **borra las llamadas Team 1 y Team 2**. |
 | `/mute todos` · `/mute usuario` | Mutea en la llamada de voz **Among Us** (a todos o a una persona). |
 | `/unmute todos` · `/unmute usuario` | Desmutea. |
 

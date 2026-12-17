@@ -9,6 +9,8 @@ const { syncTop3 } = require('../../top3');
 const { makeTeams, sumPoints } = require('../../teams');
 const { log } = require('../../log');
 const { notifyPlayers } = require('../../notify');
+// move.js se carga al usarlo para evitar dependencias circulares
+const cleanup = (guild, id) => require('./move').cleanupTeamChannels(guild, id).catch((e) => console.error('[move]', e));
 
 const FORMATS = [2, 4, 6, 8, 10];
 const MAX_PLAYERS = Math.max(...FORMATS);
@@ -156,6 +158,7 @@ module.exports = {
 
     if (action === 'cancelar') {
       db.updateGame(game.id, { status: 'cancelada' });
+      cleanup(interaction.guild, game.id);
       log(interaction.guild, { title: `🗑️ Partida #${game.id} cancelada`, user: interaction.member, type: 'warn' });
       return interaction.update({ embeds: [gameEmbed(game)], components: [] });
     }
@@ -200,6 +203,7 @@ module.exports = {
       .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
     await interaction.followUp({ embeds: [results], components: [rematchButtons(game)] });
     await syncTop3(interaction.guild);
+    cleanup(interaction.guild, game.id);
     // Mensaje privado a cada jugador (sin hacer esperar al resto)
     notifyPlayers(interaction.guild, db.getGame(game.id), before)
       .then((failed) => failed && console.log(`[md] ${failed} jugador(es) con los MD cerrados en la partida #${game.id}`))

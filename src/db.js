@@ -40,6 +40,7 @@ module.exports = {
   },
   getGame: (id) => db.games[id] ?? null,
   /** Última partida abierta (sin resultado) de un servidor. */
+  openGames: (guildId) => Object.values(db.games).filter((g) => g.guildId === guildId && g.status === 'abierta'),
   latestOpenGame: (guildId) =>
     Object.values(db.games).filter((g) => g.guildId === guildId && g.status === 'abierta').sort((a, b) => b.id - a.id)[0] ?? null,
   updateGame(id, changes) {
