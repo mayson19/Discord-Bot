@@ -14,6 +14,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/settings` | Panel de administración (solo admins y staff). |
 | `/restaurar archivo` | Restaura una copia de seguridad (solo admins). |
 | `/call` | Te dice cuál es tu categoría privada. |
+| `/callate @usuario` | (Solo la corona) Le mueve a la llamada **CALLATE PESAO** (categoría *six seven*), el bot entra y le dice «¡cállate, pesao!», sale, se borra la llamada y vuelve a donde estaba. El audio está en `assets/callate.ogg`. |
 | `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior. Al poner el resultado o cancelar la partida, el bot devuelve a todos a su llamada y **borra las llamadas Team 1 y Team 2**. |
 | `/mute todos` · `/mute usuario` | Mutea en la llamada de voz **Among Us** (a todos o a una persona). |
 | `/unmute todos` · `/unmute usuario` | Desmutea. |
