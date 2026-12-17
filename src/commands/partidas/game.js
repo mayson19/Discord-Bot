@@ -51,8 +51,8 @@ function gameEmbed(game) {
       { name: '🔵 Team 1', value: mentionList(game.teams[0]), inline: true },
       { name: '🔴 Team 2', value: mentionList(game.teams[1]), inline: true },
     );
-  if (game.status === 'abierta') embed.setColor(0x5865f2).setFooter({ text: 'Esperando resultado…' });
-  if (game.status === 'cancelada') embed.setColor(0x99aab5).setFooter({ text: 'Partida cancelada' });
+  if (game.status === 'abierta') embed.setColor(0xd4d4d8).setFooter({ text: 'Esperando resultado…' });
+  if (game.status === 'cancelada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida cancelada' });
   if (game.status === 'terminada') {
     const [r1, r2] = game.result;
     embed.setColor(0x57f287).setDescription(`**Resultado: Team 1 ${r1} - ${r2} Team 2**`).setFooter({ text: 'Partida terminada' });
@@ -203,7 +203,7 @@ module.exports = {
 
     const line = (uid) => `<@${uid}> **${signed(changes[uid])}** → ${db.getPoints(game.guildId, uid)} pts`;
     const results = new EmbedBuilder()
-      .setColor(0xfee75c)
+      .setColor(0xe8c66a)
       .setTitle(`🏆 Gana el Team ${winnerIdx + 1} (${r1} - ${r2})`)
       .addFields(
         { name: '✅ Ganadores', value: winners.map(line).join('\n') },

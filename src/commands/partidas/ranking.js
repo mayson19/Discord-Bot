@@ -14,7 +14,7 @@ module.exports = {
       ? top.map(([id, pts], i) => `${MEDALS[i] ?? `**${i + 1}.**`} <@${id}> — **${pts}** pts`).join('\n')
       : 'Todavía no se ha jugado ninguna partida.';
     await interaction.reply({
-      embeds: [new EmbedBuilder().setColor(0xfee75c).setTitle('🏆 Ranking').setDescription(description)],
+      embeds: [new EmbedBuilder().setColor(0xe8c66a).setTitle('👑 Ranking').setDescription(description)],
     });
   },
 };
