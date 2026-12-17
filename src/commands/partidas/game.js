@@ -4,6 +4,8 @@ const {
 } = require('discord.js');
 const db = require('../../db');
 const { canCreateGame, canManageGame } = require('../../permissions');
+const { setResult, parseResult } = require('../../games');
+const { syncTop3 } = require('../../top3');
 
 const FORMATS = [2, 4, 6, 8, 10];
 const MAX_PLAYERS = Math.max(...FORMATS);
@@ -53,6 +55,7 @@ function gameEmbed(game) {
     );
   if (game.status === 'abierta') embed.setColor(0xd4d4d8).setFooter({ text: 'Esperando resultado…' });
   if (game.status === 'cancelada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida cancelada' });
+  if (game.status === 'anulada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida anulada por el staff' });
   if (game.status === 'terminada') {
     const [r1, r2] = game.result;
     embed.setColor(0x57f287).setDescription(`**Resultado: Team 1 ${r1} - ${r2} Team 2**`).setFooter({ text: 'Partida terminada' });
@@ -175,28 +178,12 @@ module.exports = {
     const game = db.getGame(id);
     if (!(await checkOpenGame(interaction, game))) return;
 
-    const r1 = Number(interaction.fields.getTextInputValue('team1').trim());
-    const r2 = Number(interaction.fields.getTextInputValue('team2').trim());
-    if (![r1, r2].every((n) => Number.isInteger(n) && n >= 0)) {
-      return interaction.reply({ content: '❌ Las rondas tienen que ser números enteros (0 o más).', flags: MessageFlags.Ephemeral });
-    }
-    if (r1 === r2) {
-      return interaction.reply({ content: '❌ No puede haber empate: un equipo tiene que ganar.', flags: MessageFlags.Ephemeral });
-    }
-
-    const diff = Math.abs(r1 - r2);
-    const winnerIdx = r1 > r2 ? 0 : 1;
+    const parsed = parseResult(interaction.fields.getTextInputValue('team1'), interaction.fields.getTextInputValue('team2'));
+    if (typeof parsed === 'string') return interaction.reply({ content: `❌ ${parsed}`, flags: MessageFlags.Ephemeral });
+    const [r1, r2] = parsed;
+    const { changes, winnerIdx, diff } = setResult(game, r1, r2);
     const winners = game.teams[winnerIdx];
     const losers = game.teams[1 - winnerIdx];
-    const { winPoints, lossPoints, roundPoints } = db.getConfig(game.guildId);
-    const winDelta = winPoints + roundPoints * diff;
-    const lossDelta = -(lossPoints + roundPoints * diff);
-
-    const changes = {};
-    for (const uid of winners) changes[uid] = winDelta;
-    for (const uid of losers) changes[uid] = lossDelta;
-    db.addPoints(game.guildId, changes);
-    db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, finishedAt: Date.now() });
 
     // Actualiza el mensaje original de la partida y quita los botones
     await interaction.update({ embeds: [gameEmbed(game)], components: [] });
@@ -211,5 +198,6 @@ module.exports = {
       )
       .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
     await interaction.followUp({ embeds: [results], components: [rematchButtons(game)] });
+    await syncTop3(interaction.guild);
   },
 };

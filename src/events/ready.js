@@ -1,5 +1,4 @@
 const { Events } = require('discord.js');
-const { startWeb } = require('../web/server');
 const { registerCommands } = require('../registerCommands');
 
 module.exports = {
@@ -10,7 +9,7 @@ module.exports = {
 
     const guildId = process.env.GUILD_ID;
     if (!guildId) {
-      console.log('⚠️  Falta GUILD_ID: no se registran comandos ni se enciende la web.');
+      console.log('⚠️  Falta GUILD_ID: no se registran comandos.');
       return;
     }
 
@@ -21,7 +20,5 @@ module.exports = {
     } catch (err) {
       console.error('❌ No se pudieron registrar los comandos (¿GUILD_ID correcto y el bot está en ese servidor?):', err.message);
     }
-
-    startWeb(client);
   },
 };

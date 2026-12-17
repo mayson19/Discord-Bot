@@ -18,4 +18,9 @@ function canManageGame(member, game) {
   return member?.id === game.creatorId || isAdmin(member) || hasAnyRole(member, managerRoles);
 }
 
-module.exports = { isAdmin, canCreateGame, canManageGame };
+/** ¿Puede abrir /settings? Admins (Gestionar servidor) y los roles de staff configurados. */
+function canOpenSettings(member, guildId) {
+  return isAdmin(member) || hasAnyRole(member, db.getConfig(guildId).staffRoles);
+}
+
+module.exports = { isAdmin, canCreateGame, canManageGame, canOpenSettings };

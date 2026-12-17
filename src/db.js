@@ -6,10 +6,12 @@ const path = require('node:path');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-let db = { nextGameId: 1, games: {}, points: {}, config: {} };
+let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {} };
 
-// Configuración por defecto de cada servidor (se cambia desde el panel web)
+// Configuración por defecto de cada servidor (se cambia con /settings)
 const DEFAULT_CONFIG = {
+  staffRoles: [], // roles que pueden abrir /settings (además de quien tenga "Gestionar servidor")
+  top3Role: null, // rol que se da automáticamente al top 3 del ranking
   playerRoles: [], // roles que pueden crear partidas (vacío = todo el mundo)
   managerRoles: [], // roles que pueden poner resultados/cancelar cualquier partida
   winPoints: 1000,
@@ -63,12 +65,31 @@ module.exports = {
     db.config[guildId] = { ...DEFAULT_CONFIG, ...db.config[guildId], ...changes };
     save();
   },
-  /** Últimas partidas terminadas de un servidor, de más reciente a más antigua. */
+  /** Partidas con resultado (terminadas o anuladas), de más reciente a más antigua. */
   recentGames: (guildId, limit = 10) =>
     Object.values(db.games)
-      .filter((g) => g.guildId === guildId && g.status === 'terminada')
+      .filter((g) => g.guildId === guildId && (g.status === 'terminada' || g.status === 'anulada'))
       .sort((a, b) => b.id - a.id)
       .slice(0, limit),
+  /** Victorias y derrotas de cada jugador: { userId: { wins, losses } } */
+  playerStats(guildId) {
+    const stats = {};
+    for (const g of Object.values(db.games)) {
+      if (g.guildId !== guildId || g.status !== 'terminada') continue;
+      const winner = g.result[0] > g.result[1] ? 0 : 1;
+      g.teams.forEach((team, i) => team.forEach((id) => {
+        const s = (stats[id] ??= { wins: 0, losses: 0 });
+        if (i === winner) s.wins++; else s.losses++;
+      }));
+    }
+    return stats;
+  },
+  countGames: (guildId) => Object.values(db.games).filter((g) => g.guildId === guildId && g.status === 'terminada').length,
+  getTop3Holders: (guildId) => db.top3[guildId] ?? [],
+  setTop3Holders(guildId, ids) {
+    db.top3[guildId] = ids;
+    save();
+  },
   /** Devuelve [[userId, puntos], ...] ordenado de más a menos. */
   getRanking: (guildId) => Object.entries(db.points[guildId] ?? {}).sort((a, b) => b[1] - a[1]),
 };
