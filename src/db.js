@@ -24,6 +24,7 @@ const DEFAULT_CONFIG = {
   settingsChannel: null, // canal privado con el panel de /settings siempre abierto
   amongusChannel: null, // canal con el panel de muteo de Among Us
   callsChannel: null, // canal #crear-calls
+  gamesChannel: null, // canal #crear-partida
   callRoles: null, // roles que pueden crear calls privadas (null = se busca o se crea el rol "Jefes")
   panels: {}, // id del mensaje fijo de cada panel: { settings, amongus, calls }
 };

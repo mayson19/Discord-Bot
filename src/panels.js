@@ -1,4 +1,4 @@
-// Mensajes fijos con botones en sus canales: ⚙️-settings, #amongus y #crear-calls.
+// Mensajes fijos con botones en sus canales: ⚙️-settings, #amongus, #crear-calls y #crear-partida.
 // El bot crea los canales si faltan y, al arrancar, actualiza el mensaje (o lo vuelve a mandar si se borró).
 const { ChannelType, PermissionFlagsBits: P } = require('discord.js');
 const db = require('./db');
@@ -83,6 +83,23 @@ async function ensurePanels(guild) {
     }
     db.setConfig(guild.id, { callsChannel: ch.id });
     await upsertPanel(guild, 'calls', ch, createPanel(guild));
+  });
+
+  // #crear-partida: lo ve todo el mundo (ahí salen las partidas), solo escribe el bot y solo los Jefes crean
+  await step('crear-partida', async () => {
+    let ch = guild.channels.cache.get(db.getConfig(guild.id).gamesChannel) ?? findText(guild, 'crear-partida');
+    if (!ch) {
+      ch = await guild.channels.create({
+        name: 'crear-partida', type: ChannelType.GuildText, topic: 'Los Jefes crean aquí las partidas con botones',
+        permissionOverwrites: [
+          { id: guild.roles.everyone.id, allow: [P.ViewChannel, P.ReadMessageHistory], deny: [P.SendMessages] },
+          { id: guild.members.me.id, allow: BOT_ALLOW },
+        ],
+        reason: 'Canal para crear partidas',
+      });
+    }
+    db.setConfig(guild.id, { gamesChannel: ch.id });
+    await upsertPanel(guild, 'games', ch, require('./commands/partidas/_panelPartida').panelMessage(guild));
   });
 
   if (errors.length) throw new Error(errors.join(' · '));

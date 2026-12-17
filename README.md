@@ -51,6 +51,8 @@ Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que
 
   En el chat de la categoría, solo el dueño puede dar o quitar acceso, meter gente en la Sala 1 o 2, moverla y echarla. **Cerrar categoría** borra los canales y los tres roles. Una categoría por persona. Quién puede crear se cambia en `/settings` → Roles (por defecto, el rol que se llame "Jefes"; si no existe, el bot lo crea).
 
+- **#crear-partida**: lo ve todo el mundo, pero solo escribe el bot. Los **Jefes** pulsan el formato (2s…10s), eligen equipos aleatorios o equilibrados y marcan a los jugadores; la partida se publica en el canal. Si ya existe un canal `#crear-partida`, se usa ese.
+
 El bot necesita los permisos **Gestionar roles**, **Gestionar canales**, **Mover miembros** y **Silenciar miembros** (o Administrador), y su rol debe estar por encima de los roles que da.
 
 ### Panel `/settings`

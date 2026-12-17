@@ -9,6 +9,7 @@ const { syncTop3 } = require('../../top3');
 const { makeTeams, sumPoints } = require('../../teams');
 const { log } = require('../../log');
 const { notifyPlayers } = require('../../notify');
+const panel = require('./_panelPartida');
 // move.js se carga al usarlo para evitar dependencias circulares
 const cleanup = (guild, id) => require('./move').cleanupTeamChannels(guild, id).catch((e) => console.error('[move]', e));
 
@@ -124,7 +125,11 @@ module.exports = {
     await interaction.reply(payload);
   },
 
+  // Menús del mensaje fijo de #crear-partida
+  handleSelect: (interaction, args) => panel.handleSelect(interaction, args, newGame),
+
   async handleButton(interaction, [action, id]) {
+    if (action === 'panel') return panel.handleButton(interaction, id);
     const game = db.getGame(id);
 
     if (action === 'revancha' || action === 'rebarajar') {

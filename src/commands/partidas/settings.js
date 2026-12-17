@@ -90,7 +90,7 @@ function rolesView(guild, member) {
       { name: '1️⃣ Staff · pueden abrir /settings', value: roleList(c.staffRoles) + (admin ? '' : '\n*Solo un admin puede cambiar esto*') },
       { name: '2️⃣ Pueden crear partidas con /game', value: c.playerRoles.length ? roleList(c.playerRoles) : '*Todo el mundo* (no hay ninguno marcado)' },
       { name: '3️⃣ Pueden gestionar cualquier partida', value: `${roleList(c.managerRoles)}\n*Poner resultados, cancelar y revanchas (además de quien la creó)*` },
-      { name: '4️⃣ Pueden crear categorías privadas', value: `${roleList(c.callRoles ?? [])}\n*En #crear-calls (además de los admins)*` },
+      { name: '4️⃣ Jefes', value: `${roleList(c.callRoles ?? [])}\n*Crean categorías privadas en #crear-calls y partidas en #crear-partida (además de los admins)*` },
     );
   return {
     embeds: [embed],
@@ -99,7 +99,7 @@ function rolesView(guild, member) {
       roleSelect('staffRoles', '1️⃣ Roles de staff…', guild, 25, !admin),
       roleSelect('playerRoles', '2️⃣ Roles que pueden crear partidas…', guild),
       roleSelect('managerRoles', '3️⃣ Roles que pueden gestionar partidas…', guild),
-      roleSelect('callRoles', '4️⃣ Roles que pueden crear categorías privadas…', guild),
+      roleSelect('callRoles', '4️⃣ Roles de Jefes…', guild),
     ],
   };
 }
@@ -341,7 +341,7 @@ module.exports = {
         return show(interaction, top3View(guild), withWarning(role ? '✅ Rol de TOP 3 guardado y repartido.' : '✅ Rol de TOP 3 desactivado.', warning));
       }
       db.setConfig(guild.id, { [arg]: interaction.values });
-      const labels = { staffRoles: 'Staff', playerRoles: 'Crean partidas', managerRoles: 'Gestionan partidas', callRoles: 'Crean categorías privadas' };
+      const labels = { staffRoles: 'Staff', playerRoles: 'Crean partidas', managerRoles: 'Gestionan partidas', callRoles: 'Jefes' };
       log(guild, { title: `🛡️ Roles cambiados: ${labels[arg]}`, text: roleList(interaction.values), user: interaction.member });
       let warning = null;
       if (arg === 'staffRoles') await ensureStaffChannels(guild).catch(() => { warning = 'No pude actualizar quién ve los canales privados.'; });

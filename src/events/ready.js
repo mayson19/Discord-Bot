@@ -36,7 +36,7 @@ module.exports = {
     // Mensajes fijos de ⚙️-settings, #amongus y #crear-calls
     try {
       await ensurePanels(guild);
-      console.log('📌 Paneles de ⚙️-settings, #amongus y #crear-calls listos.');
+      console.log('📌 Paneles de ⚙️-settings, #amongus, #crear-calls y #crear-partida listos.');
     } catch (err) {
       console.error('❌ Algún panel no se pudo preparar:', err.message);
     }

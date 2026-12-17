@@ -52,12 +52,12 @@ module.exports = {
     await sendBackup(interaction.guild, 'Copia antes de restaurar otra');
     // Se conservan los canales privados actuales para que el registro y las copias sigan funcionando
     // Los canales del bot y las categorías privadas que existen ahora se mantienen
-    const { logChannel, backupChannel, settingsChannel, amongusChannel, callsChannel, panels } = db.getConfig(interaction.guildId);
+    const { logChannel, backupChannel, settingsChannel, amongusChannel, callsChannel, gamesChannel, panels } = db.getConfig(interaction.guildId);
     const zones = { ...db.allZones() };
     const nextZoneId = db.getMeta('nextZoneId');
     db.importAll({ ...data, zones });
     db.setMeta('nextZoneId', nextZoneId);
-    db.setConfig(interaction.guildId, { logChannel, backupChannel, settingsChannel, amongusChannel, callsChannel, panels });
+    db.setConfig(interaction.guildId, { logChannel, backupChannel, settingsChannel, amongusChannel, callsChannel, gamesChannel, panels });
     await syncTop3(interaction.guild);
     log(interaction.guild, { title: '♻️ Copia de seguridad restaurada', user: interaction.member, type: 'danger' });
     return interaction.editReply('✅ Copia restaurada. Ya están los puntos y la configuración de esa copia.');
