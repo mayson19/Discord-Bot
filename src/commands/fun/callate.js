@@ -3,7 +3,7 @@
 const path = require('node:path');
 const fs = require('node:fs');
 const { SlashCommandBuilder, InteractionContextType, ChannelType, PermissionFlagsBits: P, MessageFlags } = require('discord.js');
-const { isCrown } = require('../../permissions');
+const { isCrown, isJefe } = require('../../permissions');
 const { log } = require('../../log');
 
 const AUDIO = path.join(__dirname, '../../../assets/callate.ogg');
@@ -51,7 +51,7 @@ module.exports = {
   async execute(interaction) {
     const { guild } = interaction;
     const error = (msg) => interaction.reply({ content: `❌ ${msg}`, flags: MessageFlags.Ephemeral });
-    if (!isCrown(interaction.member, guild.id)) return error('Solo la **👑 corona** puede mandar a callar.');
+    if (!isCrown(interaction.member, guild.id) && !isJefe(interaction.member, guild.id)) return error('Solo la **👑 corona** y los **Jefes** pueden mandar a callar.');
     const target = interaction.options.getMember('usuario');
     if (!target) return error('Esa persona no está en el servidor.');
     if (target.user.bot) return error('A los bots no se les manda a callar.');
