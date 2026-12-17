@@ -1,13 +1,9 @@
 const {
   SlashCommandBuilder, InteractionContextType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags, PermissionFlagsBits,
+  ModalBuilder, TextInputBuilder, TextInputStyle, MessageFlags,
 } = require('discord.js');
 const db = require('../../db');
-
-// Puntuación
-const WIN_POINTS = 1000;
-const LOSS_POINTS = 500;
-const POINTS_PER_ROUND = 50;
+const { canCreateGame, canManageGame } = require('../../permissions');
 
 const FORMATS = [2, 4, 6, 8, 10];
 const MAX_PLAYERS = Math.max(...FORMATS);
@@ -93,15 +89,13 @@ function newGame(interaction, { creatorId, format, teams, previousGameId }) {
   return { game, payload: { embeds: [gameEmbed(game)], components: [gameButtons(game)] } };
 }
 
-/** Solo el creador de la partida o alguien con "Gestionar servidor" puede cerrarla. */
-function canManage(interaction, game) {
-  return interaction.user.id === game.creatorId || interaction.memberPermissions.has(PermissionFlagsBits.ManageGuild);
-}
+const NO_PERMISSION = 'Solo quien creó la partida, un admin o los roles autorizados pueden hacer esto.';
+const canManage = (interaction, game) => canManageGame(interaction.member, game);
 
 async function checkOpenGame(interaction, game) {
   const error = !game ? 'Esa partida no existe.'
     : game.status !== 'abierta' ? 'Esa partida ya está cerrada.'
-    : !canManage(interaction, game) ? 'Solo quien creó la partida o un admin puede hacer esto.'
+    : !canManage(interaction, game) ? NO_PERMISSION
     : null;
   if (error) await interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
   return !error;
@@ -111,6 +105,9 @@ module.exports = {
   data: builder,
 
   async execute(interaction) {
+    if (!canCreateGame(interaction.member, interaction.guildId)) {
+      return interaction.reply({ content: '❌ No tienes un rol que permita crear partidas.', flags: MessageFlags.Ephemeral });
+    }
     const format = interaction.options.getInteger('formato');
     const users = [];
     for (let i = 1; i <= MAX_PLAYERS; i++) {
@@ -135,7 +132,7 @@ module.exports = {
     if (action === 'revancha' || action === 'rebarajar') {
       const error = !game ? 'Esa partida no existe.'
         : game.nextGameId ? `Ya se creó la partida #${game.nextGameId} a partir de esta.`
-        : !canManage(interaction, game) ? 'Solo quien creó la partida o un admin puede hacer esto.'
+        : !canManage(interaction, game) ? NO_PERMISSION
         : null;
       if (error) return interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
 
@@ -191,8 +188,9 @@ module.exports = {
     const winnerIdx = r1 > r2 ? 0 : 1;
     const winners = game.teams[winnerIdx];
     const losers = game.teams[1 - winnerIdx];
-    const winDelta = WIN_POINTS + POINTS_PER_ROUND * diff;
-    const lossDelta = -(LOSS_POINTS + POINTS_PER_ROUND * diff);
+    const { winPoints, lossPoints, roundPoints } = db.getConfig(game.guildId);
+    const winDelta = winPoints + roundPoints * diff;
+    const lossDelta = -(lossPoints + roundPoints * diff);
 
     const changes = {};
     for (const uid of winners) changes[uid] = winDelta;

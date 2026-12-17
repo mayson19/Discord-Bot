@@ -1,0 +1,21 @@
+const { PermissionFlagsBits } = require('discord.js');
+const db = require('./db');
+
+/** Admin del bot = cualquiera con "Gestionar servidor" (o Administrador). */
+const isAdmin = (member) => Boolean(member?.permissions?.has(PermissionFlagsBits.ManageGuild));
+
+const hasAnyRole = (member, roleIds) => roleIds.some((id) => member?.roles?.cache?.has(id));
+
+/** ¿Puede este miembro crear partidas? Si no hay roles configurados, puede todo el mundo. */
+function canCreateGame(member, guildId) {
+  const { playerRoles } = db.getConfig(guildId);
+  return playerRoles.length === 0 || isAdmin(member) || hasAnyRole(member, playerRoles);
+}
+
+/** ¿Puede este miembro poner el resultado, cancelar o pedir revancha de esta partida? */
+function canManageGame(member, game) {
+  const { managerRoles } = db.getConfig(game.guildId);
+  return member?.id === game.creatorId || isAdmin(member) || hasAnyRole(member, managerRoles);
+}
+
+module.exports = { isAdmin, canCreateGame, canManageGame };

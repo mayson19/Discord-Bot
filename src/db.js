@@ -5,7 +5,16 @@ const path = require('node:path');
 const DATA_DIR = path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-let db = { nextGameId: 1, games: {}, points: {} };
+let db = { nextGameId: 1, games: {}, points: {}, config: {} };
+
+// Configuración por defecto de cada servidor (se cambia desde el panel web)
+const DEFAULT_CONFIG = {
+  playerRoles: [], // roles que pueden crear partidas (vacío = todo el mundo)
+  managerRoles: [], // roles que pueden poner resultados/cancelar cualquier partida
+  winPoints: 1000,
+  lossPoints: 500,
+  roundPoints: 50,
+};
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 
 function save() {
@@ -35,6 +44,30 @@ module.exports = {
     for (const [userId, delta] of Object.entries(changes)) guildPoints[userId] = (guildPoints[userId] ?? 0) + delta;
     save();
   },
+  /** Pone los puntos de un usuario a un valor exacto. */
+  setPoints(guildId, userId, value) {
+    (db.points[guildId] ??= {})[userId] = value;
+    save();
+  },
+  removePlayer(guildId, userId) {
+    if (db.points[guildId]) delete db.points[guildId][userId];
+    save();
+  },
+  resetPoints(guildId) {
+    db.points[guildId] = {};
+    save();
+  },
+  getConfig: (guildId) => ({ ...DEFAULT_CONFIG, ...db.config[guildId] }),
+  setConfig(guildId, changes) {
+    db.config[guildId] = { ...DEFAULT_CONFIG, ...db.config[guildId], ...changes };
+    save();
+  },
+  /** Últimas partidas terminadas de un servidor, de más reciente a más antigua. */
+  recentGames: (guildId, limit = 10) =>
+    Object.values(db.games)
+      .filter((g) => g.guildId === guildId && g.status === 'terminada')
+      .sort((a, b) => b.id - a.id)
+      .slice(0, limit),
   /** Devuelve [[userId, puntos], ...] ordenado de más a menos. */
   getRanking: (guildId) => Object.entries(db.points[guildId] ?? {}).sort((a, b) => b[1] - a[1]),
 };

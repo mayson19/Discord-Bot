@@ -22,7 +22,27 @@ Bot de Discord en **Node.js** con **discord.js v14**.
    - **🔁 Revancha**: nueva partida con los mismos equipos.
    - **🔀 Rebarajar equipos**: nueva partida con los mismos jugadores en equipos distintos.
 
-Los puntos se guardan en `data/db.json`. Si borras ese archivo, se reinician.
+Los puntos y la configuración se guardan en `data/db.json`. Si borras ese archivo, se reinician.
+
+## Web: ranking y panel de admin
+
+Al encender el bot también se enciende una web en **http://localhost:3000**:
+
+- **Ranking** (`/`): clasificación y últimas partidas. La puede ver cualquiera.
+- **Panel admin** (`/admin`): se entra con la cuenta de Discord y solo pueden usarlo quienes tengan el permiso **Gestionar servidor**. Desde ahí se configura:
+  - qué roles pueden crear partidas (si no se marca ninguno, puede todo el mundo);
+  - qué roles pueden poner resultados, cancelar y crear revanchas de cualquier partida;
+  - cuántos puntos se ganan, se pierden y por cada ronda de diferencia;
+  - los puntos de cada jugador (editar, quitar o reiniciar el ranking).
+
+### Activar el inicio de sesión del panel
+
+1. En el [Developer Portal](https://discord.com/developers/applications), entra en tu aplicación → **OAuth2**.
+2. Pulsa **Reset Secret**, copia el **Client Secret** y ponlo en `.env` como `CLIENT_SECRET=...`.
+3. En esa misma página, en **Redirects**, pulsa **Add Redirect**, escribe `http://localhost:3000/auth/callback` y guarda los cambios.
+4. Reinicia el bot y entra en http://localhost:3000/admin.
+
+> La web solo se ve desde tu ordenador mientras el bot esté encendido. Para que la vean otras personas hay que subir el bot a un hosting y poner su dirección en `WEB_URL` (y añadir `WEB_URL/auth/callback` en **Redirects**).
 
 ## 1. Crear el bot en Discord
 
