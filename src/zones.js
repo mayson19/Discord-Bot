@@ -4,6 +4,7 @@
 // Al cerrarla se borran los canales y los tres roles.
 const {
   ChannelType, PermissionFlagsBits: P, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, UserSelectMenuBuilder,
+  StringSelectMenuBuilder,
 } = require('discord.js');
 const db = require('./db');
 
@@ -54,12 +55,12 @@ async function createZone(guild, owner, rawName) {
     const category = await mk(guild.channels.create({ name: `🔒 ${name}`, type: ChannelType.GuildCategory, permissionOverwrites: zoneOverwrites(guild, roles, 'category'), reason }));
     const text = await mk(guild.channels.create({
       name: '💬-chat', type: ChannelType.GuildText, parent: category.id, reason,
-      topic: `Categoría privada de ${owner.displayName}. Solo el dueño puede dar acceso, mover gente y cerrarla.`,
+      topic: `Categoría privada de ${owner.displayName}. Solo el dueño puede dar acceso, mover gente, cambiar nombres y cerrarla.`,
       permissionOverwrites: zoneOverwrites(guild, roles, 'text'),
     }));
     const voices = [];
     for (const n of [1, 2]) {
-      voices.push(await mk(guild.channels.create({ name: `🔊 Sala ${n}`, type: ChannelType.GuildVoice, parent: category.id, permissionOverwrites: zoneOverwrites(guild, roles, 'voice'), reason })));
+      voices.push(await mk(guild.channels.create({ name: `Sala ${n}`, type: ChannelType.GuildVoice, parent: category.id, permissionOverwrites: zoneOverwrites(guild, roles, 'voice'), reason })));
     }
     await guild.members.addRole({ user: owner.id, role: roles.owner, reason });
 
@@ -67,11 +68,8 @@ async function createZone(guild, owner, rawName) {
       guildId: guild.id, ownerId: owner.id, name, roles,
       categoryId: category.id, textId: text.id, voiceIds: voices.map((v) => v.id), createdAt: Date.now(),
     });
-    const access = await text.send(accessView(zone));
-    const calls = await text.send(callsView(zone));
-    await access.pin().catch(() => {});
-    db.updateZone(zone.id, { panel: { access: access.id, calls: calls.id } });
-    return zone;
+    await refreshPanel(guild, zone);
+    return db.getZone(zone.id);
   } catch (err) {
     for (const x of made.reverse()) await x.delete?.().catch(() => {});
     throw err;
@@ -87,60 +85,88 @@ async function closeZone(guild, zone) {
   db.deleteZone(zone.id);
 }
 
-// ---------------------------------------------------------------- Paneles dentro del chat de la categoría
+// ---------------------------------------------------------------- Panel dentro del chat de la categoría (un solo mensaje)
 
 const list = (ids) => (ids.length ? ids.map((id) => `<@${id}>`).join(' ') : '*Nadie*');
-const userSelect = (id, placeholder) => new ActionRowBuilder().addComponents(
-  new UserSelectMenuBuilder().setCustomId(id).setPlaceholder(placeholder).setMinValues(1).setMaxValues(10),
-);
+const nameOf = (guild, id, fallback) => guild.channels.cache.get(id)?.name ?? fallback;
 
-function accessView(zone, note) {
+/** Acciones del menú. Las de personas abren un selector de usuarios (solo lo ve el dueño). */
+function actions(guild, zone) {
+  const [s1, s2] = zone.voiceIds.map((id, i) => nameOf(guild, id, `Sala ${i + 1}`));
+  return {
+    dar: { label: 'Dar acceso (salas + chat)', emoji: '🎟️', people: true, done: '🎟️ Acceso dado a' },
+    lector: { label: 'Dar solo lectura del chat', emoji: '👀', people: true, done: '👀 Solo lectura para' },
+    quitar: { label: 'Quitar acceso', emoji: '🚫', people: true, done: '🚫 Acceso quitado a' },
+    sala1: { label: `Meter / mover a ${s1}`.slice(0, 100), emoji: '➡️', people: true, done: `➡️ A ${s1}:` },
+    sala2: { label: `Meter / mover a ${s2}`.slice(0, 100), emoji: '➡️', people: true, done: `➡️ A ${s2}:` },
+    echar: { label: 'Echar de las salas', emoji: '👢', people: true, done: '👢 Echados:' },
+    nombres: { label: 'Cambiar nombres y límite de personas', emoji: '✏️' },
+    cerrar: { label: 'Cerrar categoría', emoji: '🗑️', description: 'Borra los canales y los roles' },
+  };
+}
+
+function zonePanel(guild, zone, note) {
+  const voices = zone.voiceIds.map((id) => {
+    const v = guild.channels.cache.get(id);
+    return `<#${id}>${v?.userLimit ? ` · máx. ${v.userLimit}` : ''}`;
+  });
   const embed = new EmbedBuilder()
     .setColor(0xe8c66a)
-    .setTitle(`🎟️ Acceso a ${zone.name}`)
-    .setDescription(`Solo <@${zone.ownerId}> puede usar estos menús.${note ? `\n\n${note}` : ''}`)
+    .setTitle(`🔒 ${zone.name}`)
+    .setDescription(`Panel de <@${zone.ownerId}>: solo el dueño puede usar el menú.${note ? `\n\n${note}` : ''}`)
     .addFields(
       { name: '👑 Dueño', value: `<@${zone.ownerId}>`, inline: true },
       { name: '🎟️ Con acceso (salas + chat)', value: list(zone.guests), inline: true },
       { name: '👀 Solo leen el chat', value: list(zone.readers), inline: true },
-    );
+      { name: '💬 Chat', value: `<#${zone.textId}>`, inline: true },
+      { name: '🔊 Salas', value: voices.join('\n'), inline: true },
+    )
+    .setFooter({ text: 'Para meter a alguien en una sala tiene que estar en alguna llamada · Al cerrar se borra todo' });
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId(`call:menu:${zone.id}`)
+    .setPlaceholder('⚙️ ¿Qué quieres hacer?')
+    .addOptions(Object.entries(actions(guild, zone)).map(([value, a]) => ({ value, label: a.label, emoji: a.emoji, ...(a.description ? { description: a.description } : {}) })));
+  return { content: '', embeds: [embed], components: [new ActionRowBuilder().addComponents(menu)], allowedMentions: { parse: [] } };
+}
+
+/** Selector de personas para una acción (mensaje que solo ve el dueño). */
+function peoplePicker(guild, zone, action) {
+  const a = actions(guild, zone)[action];
   return {
-    embeds: [embed],
-    components: [
-      userSelect(`call:dar:${zone.id}`, '🎟️ Dar acceso (salas + chat)…'),
-      userSelect(`call:lector:${zone.id}`, '👀 Dar solo lectura del chat…'),
-      userSelect(`call:quitar:${zone.id}`, '🚫 Quitar acceso…'),
-    ],
-    allowedMentions: { parse: [] },
+    content: `${a.emoji} **${a.label}**: elige a las personas (hasta 10).`,
+    components: [new ActionRowBuilder().addComponents(
+      new UserSelectMenuBuilder().setCustomId(`call:${action}:${zone.id}`).setPlaceholder('Elige a las personas…').setMinValues(1).setMaxValues(10),
+    )],
   };
 }
 
-function callsView(zone, note) {
-  const embed = new EmbedBuilder()
-    .setColor(0x5865f2)
-    .setTitle(`🔊 Salas de ${zone.name}`)
-    .setDescription(
-      'Mete a gente en tus salas, muévela de una a otra o échala.\n'
-      + 'Para meter a alguien tiene que estar conectado a alguna llamada. Si no tenía acceso, se lo doy.'
-      + (note ? `\n\n${note}` : ''),
-    )
-    .addFields(
-      { name: 'Sala 1', value: `<#${zone.voiceIds[0]}>`, inline: true },
-      { name: 'Sala 2', value: `<#${zone.voiceIds[1]}>`, inline: true },
-    )
-    .setFooter({ text: 'Al cerrar la categoría se borran sus canales y sus roles' });
-  return {
-    embeds: [embed],
-    components: [
-      userSelect(`call:sala1:${zone.id}`, '➡️ Meter / mover a la Sala 1…'),
-      userSelect(`call:sala2:${zone.id}`, '➡️ Meter / mover a la Sala 2…'),
-      userSelect(`call:echar:${zone.id}`, '👢 Echar de las salas…'),
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`call:cerrar:${zone.id}`).setLabel('Cerrar categoría').setEmoji('🗑️').setStyle(ButtonStyle.Danger),
-      ),
-    ],
-    allowedMentions: { parse: [] },
-  };
+/** Vuelve a pintar el mensaje del panel (y lo crea si se borró). */
+async function refreshPanel(guild, zone, note) {
+  const text = guild.channels.cache.get(zone.textId);
+  if (!text) return;
+  const msg = zone.panel?.main ? await text.messages.fetch(zone.panel.main).catch(() => null) : null;
+  if (msg) return msg.edit(zonePanel(guild, zone, note));
+  const sent = await text.send(zonePanel(guild, zone, note));
+  await sent.pin().catch(() => {});
+  db.updateZone(zone.id, { panel: { main: sent.id } });
+}
+
+/** Al arrancar: pasa las categorías antiguas (dos mensajes) al panel de un solo mensaje. */
+async function migrateZones(guild) {
+  for (const zone of Object.values(db.allZones()).filter((z) => z.guildId === guild.id)) {
+    if (!zoneAlive(guild, zone)) continue;
+    const text = guild.channels.cache.get(zone.textId);
+    const { access, calls, main } = zone.panel ?? {};
+    if (access && !main) {
+      db.updateZone(zone.id, { panel: { main: access } });
+      if (calls) await (await text?.messages.fetch(calls).catch(() => null))?.delete().catch(() => {});
+    }
+    // Las salas antiguas se llamaban "🔊 Sala N" (Discord ya pone el icono): se quita el emoji repetido
+    for (const v of zone.voiceIds.map((id) => guild.channels.cache.get(id))) {
+      if (v && /^🔊 Sala \d$/.test(v.name)) v.setName(v.name.replace('🔊 ', '')).catch(() => {});
+    }
+    await refreshPanel(guild, db.getZone(zone.id)).catch(() => {});
+  }
 }
 
 // ---------------------------------------------------------------- Panel fijo de #crear-calls
@@ -154,7 +180,7 @@ function createPanel(guild) {
       'Pulsa **Crear mi categoría** y te monto una categoría con **💬 un chat** y **🔊 dos salas de voz** que solo ves tú.\n\n'
       + '• Te doy el rol **👑 dueño** con todos los permisos dentro.\n'
       + '• Desde el chat de tu categoría eliges quién entra (**🎟️ acceso**) o quién solo lee el chat (**👀 lectura**).\n'
-      + '• Puedes meter, mover y echar gente de tus salas.\n'
+      + '• Puedes meter, mover y echar gente de tus salas, y cambiar los nombres.\n'
       + '• Al **cerrarla** se borra todo: canales y roles.',
     )
     .addFields({ name: 'Quién puede crear', value: `${roles.length ? roles.map((id) => `<@&${id}>`).join(' ') : '*Solo admins*'} · una categoría por persona` });
@@ -166,4 +192,6 @@ function createPanel(guild) {
   return { embeds: [embed], components: [row], allowedMentions: { parse: [] } };
 }
 
-module.exports = { createZone, closeZone, zoneAlive, channelsOf, accessView, callsView, createPanel, zoneOverwrites };
+module.exports = {
+  createZone, closeZone, zoneAlive, channelsOf, zonePanel, peoplePicker, actions, refreshPanel, migrateZones, createPanel, zoneOverwrites, cleanName,
+};
