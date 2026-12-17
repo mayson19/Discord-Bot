@@ -6,7 +6,7 @@ const path = require('node:path');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, meta: {} };
+let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, meta: {} };
 
 // Configuración por defecto de cada servidor (se cambia con /settings)
 const DEFAULT_CONFIG = {
@@ -21,8 +21,14 @@ const DEFAULT_CONFIG = {
   streakBonus: 100, // puntos extra por victoria mientras dure la racha
   logChannel: null, // canal privado de registro (lo crea el bot)
   backupChannel: null, // canal privado de copias de seguridad (lo crea el bot)
+  settingsChannel: null, // canal privado con el panel de /settings siempre abierto
+  amongusChannel: null, // canal con el panel de muteo de Among Us
+  callsChannel: null, // canal #crear-calls
+  callRoles: null, // roles que pueden crear calls privadas (null = se busca o se crea el rol "Jefes")
+  panels: {}, // id del mensaje fijo de cada panel: { settings, amongus, calls }
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
+db.zones ??= {};
 
 function save() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -126,11 +132,30 @@ module.exports = {
     save();
   },
   /** Contenido completo de la base de datos (para la copia de seguridad). */
+  // --- Categorías privadas (#crear-calls)
+  createZone(data) {
+    const id = String((db.meta.nextZoneId = (db.meta.nextZoneId ?? 0) + 1));
+    db.zones[id] = { id, guests: [], readers: [], ...data };
+    save();
+    return db.zones[id];
+  },
+  getZone: (id) => db.zones[id] ?? null,
+  zoneOf: (guildId, ownerId) => Object.values(db.zones).find((z) => z.guildId === guildId && z.ownerId === ownerId) ?? null,
+  allZones: () => db.zones,
+  updateZone(id, changes) {
+    Object.assign(db.zones[id], changes);
+    save();
+    return db.zones[id];
+  },
+  deleteZone(id) {
+    delete db.zones[id];
+    save();
+  },
   exportAll: () => JSON.stringify(db, null, 2),
   /** Sustituye toda la base de datos por una copia. */
   importAll(data) {
     if (!data || typeof data !== 'object' || !data.games || !data.points) throw new Error('El archivo no es una copia válida del bot.');
-    db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, meta: {}, ...data };
+    db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, meta: {}, ...data };
     save();
   },
   getTop3Holders: (guildId) => db.top3[guildId] ?? [],

@@ -6,6 +6,7 @@ const CATEGORY_NAME = '🔒 Bot · Staff';
 const CHANNELS = {
   logChannel: { name: '📋-registro', topic: 'Todo lo que se hace con el bot: resultados, cambios de puntos, ajustes… (solo staff)' },
   backupChannel: { name: '💾-copias', topic: 'Copia diaria de los puntos y la configuración. Para restaurar: /restaurar (solo admins)' },
+  settingsChannel: { name: '⚙️-settings', topic: 'Panel de administración del bot siempre a mano (solo staff)' },
 };
 
 /** Permisos: nadie ve los canales salvo el bot, los admins (Administrador) y los roles de staff. Solo el bot escribe. */
@@ -44,4 +45,4 @@ async function ensureStaffChannels(guild) {
   if (Object.keys(changes).length) db.setConfig(guild.id, changes);
 }
 
-module.exports = { ensureStaffChannels };
+module.exports = { ensureStaffChannels, overwrites, CATEGORY_NAME };

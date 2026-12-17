@@ -13,6 +13,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
 | `/restaurar archivo` | Restaura una copia de seguridad (solo admins). |
+| `/call` | Te dice cuál es tu categoría privada. |
 | `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior. Al poner el resultado o cancelar la partida, el bot devuelve a todos a su llamada y **borra las llamadas Team 1 y Team 2**. |
 | `/mute todos` · `/mute usuario` | Mutea en la llamada de voz **Among Us** (a todos o a una persona). |
 | `/unmute todos` · `/unmute usuario` | Desmutea. |
@@ -38,12 +39,25 @@ Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que
 
 - **📋-registro**: resultados, cancelaciones, cambios de puntos y de ajustes, y quién los hizo.
 - **💾-copias**: una copia de seguridad diaria de todos los puntos (archivo `.json`). Se restaura con `/restaurar`.
+- **⚙️-settings**: mensaje fijo con un botón por apartado; abre el panel de `/settings` solo para quien lo pulsa.
+
+### Paneles fijos
+
+- **#amongus**: mensaje fijo con **Mutear a todos**, **Desmutear a todos** y un menú para mutear o desmutear a una persona. Si ya existe un canal `#amongus`, se usa ese; si no, el bot lo crea dentro de la categoría privada del staff.
+- **#crear-calls**: lo ven los **Jefes** (y el staff). Con **Crear mi categoría** el bot monta una categoría privada con un chat y dos salas de voz, y tres roles propios:
+  - **👑 dueño**: quien la crea; tiene todos los permisos dentro (mover, mutear, borrar mensajes…).
+  - **🎟️ acceso**: entra a las salas y escribe en el chat.
+  - **👀 lectura**: solo lee el chat.
+
+  En el chat de la categoría, solo el dueño puede dar o quitar acceso, meter gente en la Sala 1 o 2, moverla y echarla. **Cerrar categoría** borra los canales y los tres roles. Una categoría por persona. Quién puede crear se cambia en `/settings` → Roles (por defecto, el rol que se llame "Jefes"; si no existe, el bot lo crea).
+
+El bot necesita los permisos **Gestionar roles**, **Gestionar canales**, **Mover miembros** y **Silenciar miembros** (o Administrador), y su rol debe estar por encima de los roles que da.
 
 ### Panel `/settings`
 
 Mensaje privado con un menú de secciones. Lo pueden abrir quienes tengan **Gestionar servidor** y los roles de staff.
 
-- **🛡️ Roles y permisos**: roles de staff, roles que pueden crear partidas y roles que pueden gestionar cualquier partida.
+- **🛡️ Roles y permisos**: roles de staff, roles que pueden crear partidas, roles que pueden gestionar cualquier partida y roles que pueden crear categorías privadas.
 - **🏆 Rol TOP 3**: rol que el bot da automáticamente a los tres primeros (y quita al bajar). Se puede crear desde el panel. El rol del bot debe estar por encima.
 - **🎯 Puntos**: puntos por ganar, perder y por ronda, bonus de racha; reiniciar el ranking (antes guarda una copia).
 - **📋 Registro y copias**: ver los canales privados, hacer una copia al momento o volver a crear los canales.

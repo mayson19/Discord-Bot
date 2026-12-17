@@ -90,6 +90,7 @@ function rolesView(guild, member) {
       { name: '1️⃣ Staff · pueden abrir /settings', value: roleList(c.staffRoles) + (admin ? '' : '\n*Solo un admin puede cambiar esto*') },
       { name: '2️⃣ Pueden crear partidas con /game', value: c.playerRoles.length ? roleList(c.playerRoles) : '*Todo el mundo* (no hay ninguno marcado)' },
       { name: '3️⃣ Pueden gestionar cualquier partida', value: `${roleList(c.managerRoles)}\n*Poner resultados, cancelar y revanchas (además de quien la creó)*` },
+      { name: '4️⃣ Pueden crear categorías privadas', value: `${roleList(c.callRoles ?? [])}\n*En #crear-calls (además de los admins)*` },
     );
   return {
     embeds: [embed],
@@ -98,6 +99,7 @@ function rolesView(guild, member) {
       roleSelect('staffRoles', '1️⃣ Roles de staff…', guild, 25, !admin),
       roleSelect('playerRoles', '2️⃣ Roles que pueden crear partidas…', guild),
       roleSelect('managerRoles', '3️⃣ Roles que pueden gestionar partidas…', guild),
+      roleSelect('callRoles', '4️⃣ Roles que pueden crear categorías privadas…', guild),
     ],
   };
 }
@@ -284,6 +286,25 @@ const toInt = (v, min, max) => {
   return Number.isInteger(n) && n >= min && n <= max ? n : null;
 };
 
+// ---------------------------------------------------------------- Mensaje fijo de ⚙️-settings
+
+/** Mensaje que se queda en el canal ⚙️-settings: cada botón abre el panel (solo para quien lo pulsa). */
+function panelMessage(guild) {
+  const embed = new EmbedBuilder()
+    .setColor(COLOR)
+    .setTitle('⚙️ Panel de administración')
+    .setDescription('Pulsa un apartado y se abre el panel **solo para ti** (nadie más lo ve).\nEs lo mismo que `/settings`.')
+    .setThumbnail(guild.iconURL({ size: 128 }));
+  const open = (s) => new ButtonBuilder().setCustomId(`settings:open:${s.value}`).setLabel(s.label).setEmoji(s.emoji).setStyle(s.value === 'inicio' ? ButtonStyle.Primary : ButtonStyle.Secondary);
+  return {
+    embeds: [embed],
+    components: [
+      new ActionRowBuilder().addComponents(SECTIONS.slice(0, 4).map(open)),
+      new ActionRowBuilder().addComponents(SECTIONS.slice(4).map(open)),
+    ],
+  };
+}
+
 // ---------------------------------------------------------------- Comando
 
 async function denied(interaction) {
@@ -292,6 +313,7 @@ async function denied(interaction) {
 }
 
 module.exports = {
+  panelMessage,
   data: new SlashCommandBuilder()
     .setName('settings')
     .setDescription('Panel de administración del bot (solo staff)')
@@ -319,10 +341,12 @@ module.exports = {
         return show(interaction, top3View(guild), withWarning(role ? '✅ Rol de TOP 3 guardado y repartido.' : '✅ Rol de TOP 3 desactivado.', warning));
       }
       db.setConfig(guild.id, { [arg]: interaction.values });
-      const labels = { staffRoles: 'Staff', playerRoles: 'Crean partidas', managerRoles: 'Gestionan partidas' };
+      const labels = { staffRoles: 'Staff', playerRoles: 'Crean partidas', managerRoles: 'Gestionan partidas', callRoles: 'Crean categorías privadas' };
       log(guild, { title: `🛡️ Roles cambiados: ${labels[arg]}`, text: roleList(interaction.values), user: interaction.member });
       let warning = null;
       if (arg === 'staffRoles') await ensureStaffChannels(guild).catch(() => { warning = 'No pude actualizar quién ve los canales privados.'; });
+      // Quién ve #crear-calls (y el texto de su mensaje) depende de estos roles
+      if (arg === 'staffRoles' || arg === 'callRoles') await require('../../panels').ensurePanels(guild).catch(() => { warning = 'No pude actualizar #crear-calls.'; });
       return show(interaction, rolesView(guild, interaction.member), withWarning('✅ Roles guardados.', warning));
     }
 
@@ -338,6 +362,8 @@ module.exports = {
     switch (action) {
       case 'nav-to':
         return show(interaction, sectionView(arg, interaction));
+      case 'open': // botones del mensaje fijo de ⚙️-settings
+        return interaction.reply({ ...sectionView(arg, interaction), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
 
       // --- TOP 3
       case 'top3-create': {

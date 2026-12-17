@@ -23,4 +23,9 @@ function canOpenSettings(member, guildId) {
   return isAdmin(member) || hasAnyRole(member, db.getConfig(guildId).staffRoles);
 }
 
-module.exports = { isAdmin, canCreateGame, canManageGame, canOpenSettings };
+/** ¿Puede crear una categoría privada en #crear-calls? Admins y los roles configurados (Jefes). */
+function canCreateCalls(member, guildId) {
+  return isAdmin(member) || hasAnyRole(member, db.getConfig(guildId).callRoles ?? []);
+}
+
+module.exports = { isAdmin, canCreateGame, canManageGame, canOpenSettings, canCreateCalls };

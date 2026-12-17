@@ -2,6 +2,7 @@ const { Events } = require('discord.js');
 const { registerCommands } = require('../registerCommands');
 const { ensureStaffChannels } = require('../staffChannels');
 const { scheduleBackups } = require('../backup');
+const { ensurePanels } = require('../panels');
 
 module.exports = {
   name: Events.ClientReady,
@@ -31,6 +32,13 @@ module.exports = {
       console.log('🔒 Canales privados de staff listos.');
     } catch (err) {
       console.error('❌ No pude crear los canales privados (¿tengo Gestionar canales?):', err.message);
+    }
+    // Mensajes fijos de ⚙️-settings, #amongus y #crear-calls
+    try {
+      await ensurePanels(guild);
+      console.log('📌 Paneles de ⚙️-settings, #amongus y #crear-calls listos.');
+    } catch (err) {
+      console.error('❌ Algún panel no se pudo preparar:', err.message);
     }
     scheduleBackups(guild);
   },
