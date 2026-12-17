@@ -29,6 +29,12 @@ function callsOverwrites(guild) {
   ];
 }
 
+/** #amongus (si lo crea el bot): staff y Jefes, que también pueden mutear. */
+function amongusOverwrites(guild) {
+  const jefes = (db.getConfig(guild.id).callRoles ?? []).filter((id) => guild.roles.cache.has(id));
+  return [...staffOverwrites(guild), ...jefes.map((id) => ({ id, allow: [P.ViewChannel, P.ReadMessageHistory], deny: [P.SendMessages] }))];
+}
+
 /** Publica o actualiza el mensaje fijo de un panel. */
 async function upsertPanel(guild, key, channel, payload) {
   const { panels } = db.getConfig(guild.id);
@@ -49,6 +55,9 @@ async function ensurePanels(guild) {
   const errors = [];
   const step = (name, fn) => fn().catch((e) => errors.push(`${name}: ${e.message}`));
 
+  // Primero el rol de los Jefes: lo usan #amongus, #crear-calls y #crear-partida
+  await step('jefes', () => ensureCallRoles(guild));
+
   // ⚙️-settings (lo crea ensureStaffChannels dentro de la categoría privada)
   await step('settings', async () => {
     const ch = guild.channels.cache.get(db.getConfig(guild.id).settingsChannel);
@@ -62,8 +71,10 @@ async function ensurePanels(guild) {
       const parent = guild.channels.cache.find((c) => c.type === ChannelType.GuildCategory && c.name === CATEGORY_NAME);
       ch = await guild.channels.create({
         name: 'amongus', type: ChannelType.GuildText, parent: parent?.id, topic: 'Panel para mutear la llamada de Among Us',
-        permissionOverwrites: staffOverwrites(guild), reason: 'Panel de Among Us',
+        permissionOverwrites: amongusOverwrites(guild), reason: 'Panel de Among Us',
       });
+    } else if (ch.parent?.name === CATEGORY_NAME) {
+      await ch.permissionOverwrites.set(amongusOverwrites(guild)); // el que creó el bot: staff y Jefes
     }
     db.setConfig(guild.id, { amongusChannel: ch.id });
     await upsertPanel(guild, 'amongus', ch, mute.panelView(guild));

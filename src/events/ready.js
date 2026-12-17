@@ -4,6 +4,7 @@ const { ensureStaffChannels } = require('../staffChannels');
 const { scheduleBackups } = require('../backup');
 const { ensurePanels } = require('../panels');
 const { ensureTop3Role, syncTop3 } = require('../top3');
+const { ensureCrownRole } = require('../permissions');
 
 module.exports = {
   name: Events.ClientReady,
@@ -41,6 +42,9 @@ module.exports = {
     } catch (err) {
       console.error('❌ Algún panel no se pudo preparar:', err.message);
     }
+    const crown = ensureCrownRole(guild);
+    console.log(crown ? `👑 Corona (único que cambia puntos): ${crown.name}` : '👑 Sin rol de corona: solo el dueño del servidor cambia puntos.');
+
     // Rol TOP 3: se crea si no hay ninguno y se reparte al arrancar
     try {
       await ensureTop3Role(guild);

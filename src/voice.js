@@ -1,7 +1,7 @@
 // Muteo de la llamada de Among Us (mute de servidor: no pueden hablar en ningún canal de voz).
 const { PermissionFlagsBits } = require('discord.js');
 const db = require('./db');
-const { isAdmin } = require('./permissions');
+const { isAdmin, isJefe } = require('./permissions');
 
 const CHANNEL_MATCH = 'among us'; // se busca un canal de voz cuyo nombre contenga esto
 
@@ -16,6 +16,7 @@ const findChannel = (guild) =>
 function canMute(member, guildId) {
   const { staffRoles } = db.getConfig(guildId);
   return isAdmin(member)
+    || isJefe(member, guildId)
     || Boolean(member?.permissions?.has(PermissionFlagsBits.MuteMembers))
     || staffRoles.some((id) => member?.roles?.cache?.has(id));
 }

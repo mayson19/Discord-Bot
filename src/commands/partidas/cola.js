@@ -2,7 +2,7 @@ const {
   SlashCommandBuilder, InteractionContextType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags,
 } = require('discord.js');
 const db = require('../../db');
-const { canCreateGame, canOpenSettings } = require('../../permissions');
+const { canCreateGame, canOpenSettings, isJefe } = require('../../permissions');
 const { makeTeams } = require('../../teams');
 const { newGame } = require('./game');
 
@@ -87,7 +87,7 @@ module.exports = {
     }
 
     if (action === 'cerrar') {
-      if (uid !== q.creatorId && !canOpenSettings(interaction.member, interaction.guildId)) {
+      if (uid !== q.creatorId && !canOpenSettings(interaction.member, interaction.guildId) && !isJefe(interaction.member, interaction.guildId)) {
         return ephemeral(interaction, '❌ Solo quien abrió la cola o el staff pueden cerrarla.');
       }
       db.updateQueue(id, { status: 'cerrada' });

@@ -4,7 +4,7 @@ const {
   TextInputStyle, MessageFlags,
 } = require('discord.js');
 const db = require('../../db');
-const { canOpenSettings, isAdmin } = require('../../permissions');
+const { canOpenSettings, isAdmin, isCrown } = require('../../permissions');
 const { setResult, voidGame, parseResult } = require('../../games');
 const { syncTop3, top3Problem } = require('../../top3');
 const { log } = require('../../log');
@@ -52,8 +52,9 @@ function baseEmbed(title, color = COLOR) {
 
 // ---------------------------------------------------------------- Vistas
 
-function homeView(guild) {
+function homeView(guild, member) {
   const c = db.getConfig(guild.id);
+  const crown = isCrown(member, guild.id);
   const embed = baseEmbed('⚙️ Panel de administración')
     .setDescription(`Configuración del bot en **${guild.name}**.\nUsa el menú de abajo para cambiar cada apartado.`)
     .setThumbnail(guild.iconURL({ size: 128 }))
@@ -64,8 +65,9 @@ function homeView(guild) {
       { name: '🏆 Rol TOP 3', value: c.top3Role ? `<@&${c.top3Role}>` : '*Sin configurar*', inline: true },
       { name: '🎯 Puntos', value: `Ganar **+${fmt(c.winPoints)}** · Perder **−${fmt(c.lossPoints)}**\nPor ronda **±${fmt(c.roundPoints)}**`, inline: true },
       { name: '📊 Datos', value: `${db.getRanking(guild.id).length} jugadores · ${db.countGames(guild.id)} partidas`, inline: true },
+      { name: '👑 Corona', value: `${c.crownRole ? `<@&${c.crownRole}>` : '*Solo el dueño del servidor*'}\n*Los únicos que pueden cambiar puntos, corregir o anular resultados, reiniciar el ranking y restaurar copias.*${crown ? '' : '\n🔒 Solo la corona puede cambiar este rol.'}` },
     );
-  return { embeds: [embed], components: [navRow('inicio')] };
+  return { embeds: [embed], components: [navRow('inicio'), roleSelect('crownRole', '👑 Rol de la corona…', guild, 1, !crown)] };
 }
 
 function roleSelect(field, placeholder, guild, max = 25, disabled = false) {
@@ -265,7 +267,7 @@ function sectionView(section, interaction) {
     case 'jugadores': return playersView(guild);
     case 'partidas': return gamesView(guild);
     case 'canales': return channelsView(guild);
-    default: return homeView(guild);
+    default: return homeView(guild, member);
   }
 }
 
@@ -308,6 +310,16 @@ function panelMessage(guild) {
 
 // ---------------------------------------------------------------- Comando
 
+// Todo lo que cambia puntos: solo la corona
+const CROWN_ONLY = [
+  'points', 'points-edit', 'reset', 'reset-confirm', 'player-points', 'player-remove', 'player-remove-confirm',
+  'game-edit', 'game-void', 'game-void-confirm',
+];
+async function crownOnly(interaction) {
+  const msg = { content: '🔒 Solo la **👑 corona** puede cambiar puntos, corregir o anular resultados y reiniciar el ranking.', flags: MessageFlags.Ephemeral };
+  return interaction.replied || interaction.deferred ? interaction.followUp(msg) : interaction.reply(msg);
+}
+
 async function denied(interaction) {
   const msg = { content: '❌ Solo el staff puede usar el panel de administración.', flags: MessageFlags.Ephemeral };
   return interaction.replied || interaction.deferred ? interaction.followUp(msg) : interaction.reply(msg);
@@ -322,7 +334,7 @@ module.exports = {
 
   async execute(interaction) {
     if (!canOpenSettings(interaction.member, interaction.guildId)) return denied(interaction);
-    await interaction.reply({ ...homeView(interaction.guild), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
+    await interaction.reply({ ...homeView(interaction.guild, interaction.member), flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
   },
 
   async handleSelect(interaction, [action, arg]) {
@@ -333,6 +345,13 @@ module.exports = {
 
     if (action === 'role') {
       if (arg === 'staffRoles' && !isAdmin(interaction.member)) return denied(interaction);
+      if (arg === 'crownRole') {
+        if (!isCrown(interaction.member, guild.id)) return crownOnly(interaction);
+        const role = interaction.values[0] ?? null;
+        db.setConfig(guild.id, { crownRole: role });
+        log(guild, { title: '👑 Rol de la corona cambiado', text: role ? `<@&${role}>` : 'Ninguno (solo el dueño del servidor)', user: interaction.member, type: 'warn' });
+        return show(interaction, homeView(guild, interaction.member), '✅ Rol de la corona guardado.');
+      }
       if (arg === 'top3Role') {
         const old = db.getConfig(guild.id).top3Role;
         const role = interaction.values[0] ?? null;
@@ -357,6 +376,7 @@ module.exports = {
 
   async handleButton(interaction, [action, arg]) {
     if (!canOpenSettings(interaction.member, interaction.guildId)) return denied(interaction);
+    if (CROWN_ONLY.includes(action) && !isCrown(interaction.member, interaction.guildId)) return crownOnly(interaction);
     const { guild } = interaction;
     const c = db.getConfig(guild.id);
 
@@ -454,6 +474,7 @@ module.exports = {
 
   async handleModal(interaction, [action, arg]) {
     if (!canOpenSettings(interaction.member, interaction.guildId)) return denied(interaction);
+    if (CROWN_ONLY.includes(action) && !isCrown(interaction.member, interaction.guildId)) return crownOnly(interaction);
     const { guild } = interaction;
     const error = (msg) => interaction.reply({ content: `❌ ${msg}`, flags: MessageFlags.Ephemeral });
 

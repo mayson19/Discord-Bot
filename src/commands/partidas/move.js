@@ -50,7 +50,7 @@ async function moveTeams(interaction, game) {
   const ephemeralError = (msg) => (interaction.deferred || interaction.replied ? interaction.followUp : interaction.reply)
     .call(interaction, { content: `❌ ${msg}`, flags: MessageFlags.Ephemeral });
 
-  if (!canMove(interaction.member, game)) return ephemeralError('Solo quien creó la partida, un admin o el staff pueden mover a los equipos.');
+  if (!canMove(interaction.member, game)) return ephemeralError('Solo quien creó la partida, los Jefes, los admins o el staff pueden mover a los equipos.');
   await interaction.deferReply();
 
   const { guild } = interaction;

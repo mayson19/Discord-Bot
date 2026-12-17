@@ -55,6 +55,12 @@ Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que
 
 El bot necesita los permisos **Gestionar roles**, **Gestionar canales**, **Mover miembros** y **Silenciar miembros** (o Administrador), y su rol debe estar por encima de los roles que da.
 
+### Quién puede hacer qué
+
+- **👑 Corona** (el rol que se llame "👑" o "corona"; si no hay, el rol más alto) y el dueño del servidor: los **únicos** que pueden cambiar puntos, corregir o anular resultados, reiniciar el ranking, cambiar los valores de puntos y usar `/restaurar`. Se cambia en `/settings` → Inicio (solo la corona).
+- **Jefes**: todos los comandos menos `/settings`: crear y gestionar cualquier partida, `/cola`, `/move`, mutear en Among Us, #crear-calls y #crear-partida.
+- **Staff**: abre `/settings` (sin poder tocar puntos).
+
 ### Panel `/settings`
 
 Mensaje privado con un menú de secciones. Lo pueden abrir quienes tengan **Gestionar servidor** y los roles de staff.

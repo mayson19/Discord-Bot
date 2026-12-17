@@ -2,7 +2,7 @@ const {
   SlashCommandBuilder, InteractionContextType, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags, PermissionFlagsBits,
 } = require('discord.js');
 const db = require('../../db');
-const { isAdmin } = require('../../permissions');
+const { isCrown } = require('../../permissions');
 const { sendBackup } = require('../../backup');
 const { syncTop3 } = require('../../top3');
 const { log } = require('../../log');
@@ -12,13 +12,13 @@ const pending = new Map(); // userId -> datos de la copia esperando confirmació
 module.exports = {
   data: new SlashCommandBuilder()
     .setName('restaurar')
-    .setDescription('Restaura una copia de seguridad de los puntos (solo admins)')
+    .setDescription('Restaura una copia de seguridad de los puntos (solo la corona)')
     .setContexts(InteractionContextType.Guild)
     .setDefaultMemberPermissions(PermissionFlagsBits.ManageGuild)
     .addAttachmentOption((o) => o.setName('archivo').setDescription('El archivo .json del canal de copias').setRequired(true)),
 
   async execute(interaction) {
-    if (!isAdmin(interaction.member)) return interaction.reply({ content: '❌ Solo los admins pueden restaurar copias.', flags: MessageFlags.Ephemeral });
+    if (!isCrown(interaction.member, interaction.guildId)) return interaction.reply({ content: '❌ Solo la **corona** puede restaurar copias.', flags: MessageFlags.Ephemeral });
     const file = interaction.options.getAttachment('archivo');
     let data;
     try {
@@ -46,7 +46,7 @@ module.exports = {
     const data = pending.get(interaction.user.id);
     pending.delete(interaction.user.id);
     if (action === 'no' || !data) return interaction.update({ content: 'Restauración cancelada.', components: [] });
-    if (!isAdmin(interaction.member)) return interaction.update({ content: '❌ Solo los admins pueden restaurar copias.', components: [] });
+    if (!isCrown(interaction.member, interaction.guildId)) return interaction.update({ content: '❌ Solo la **corona** puede restaurar copias.', components: [] });
 
     await interaction.update({ content: '⏳ Restaurando…', components: [] });
     await sendBackup(interaction.guild, 'Copia antes de restaurar otra');
