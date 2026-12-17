@@ -18,6 +18,9 @@ Bot de Discord en **Node.js** con **discord.js v14**.
    - Cada jugador del equipo ganador: **+1000 + 50 × diferencia**
    - Cada jugador del equipo perdedor: **−500 − 50 × diferencia**
    - Ejemplo 5-1: ganadores +1200, perdedores −700.
+4. El mensaje de resultados trae dos botones para seguir jugando (se pueden usar una sola vez):
+   - **🔁 Revancha**: nueva partida con los mismos equipos.
+   - **🔀 Rebarajar equipos**: nueva partida con los mismos jugadores en equipos distintos.
 
 Los puntos se guardan en `data/db.json`. Si borras ese archivo, se reinician.
 

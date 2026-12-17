@@ -33,6 +33,18 @@ function shuffle(array) {
   return a;
 }
 
+/** Reparte a los jugadores en dos equipos al azar. Si se pasan equipos anteriores, intenta no repetirlos. */
+function randomTeams(ids, previous) {
+  const key = (teams) => teams.map((t) => [...t].sort().join(',')).sort().join('|');
+  let teams;
+  for (let tries = 0; tries < 20; tries++) {
+    const s = shuffle(ids);
+    teams = [s.slice(0, ids.length / 2), s.slice(ids.length / 2)];
+    if (!previous || key(teams) !== key(previous)) break; // en 2s no hay otra combinación posible
+  }
+  return teams;
+}
+
 const mentionList = (ids) => ids.map((id) => `<@${id}>`).join('\n');
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
@@ -57,6 +69,28 @@ function gameButtons(game) {
     new ButtonBuilder().setCustomId(`game:resultado:${game.id}`).setLabel('Poner resultado').setEmoji('📝').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`game:cancelar:${game.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Danger),
   );
+}
+
+function rematchButtons(game) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder().setCustomId(`game:revancha:${game.id}`).setLabel('Revancha').setEmoji('🔁').setStyle(ButtonStyle.Primary),
+    new ButtonBuilder().setCustomId(`game:rebarajar:${game.id}`).setLabel('Rebarajar equipos').setEmoji('🔀').setStyle(ButtonStyle.Secondary),
+  );
+}
+
+/** Crea una partida nueva. Devuelve la partida y el mensaje con los equipos listo para enviar. */
+function newGame(interaction, { creatorId, format, teams, previousGameId }) {
+  const game = db.createGame({
+    guildId: interaction.guildId,
+    channelId: interaction.channelId,
+    creatorId,
+    format,
+    teams,
+    previousGameId,
+    status: 'abierta',
+    createdAt: Date.now(),
+  });
+  return { game, payload: { embeds: [gameEmbed(game)], components: [gameButtons(game)] } };
 }
 
 /** Solo el creador de la partida o alguien con "Gestionar servidor" puede cerrarla. */
@@ -91,22 +125,34 @@ module.exports = {
       : null;
     if (error) return interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
 
-    const shuffled = shuffle(ids);
-    const game = db.createGame({
-      guildId: interaction.guildId,
-      channelId: interaction.channelId,
-      creatorId: interaction.user.id,
-      format,
-      teams: [shuffled.slice(0, format / 2), shuffled.slice(format / 2)],
-      status: 'abierta',
-      createdAt: Date.now(),
-    });
-
-    await interaction.reply({ embeds: [gameEmbed(game)], components: [gameButtons(game)] });
+    const { payload } = newGame(interaction, { creatorId: interaction.user.id, format, teams: randomTeams(ids) });
+    await interaction.reply(payload);
   },
 
   async handleButton(interaction, [action, id]) {
     const game = db.getGame(id);
+
+    if (action === 'revancha' || action === 'rebarajar') {
+      const error = !game ? 'Esa partida no existe.'
+        : game.nextGameId ? `Ya se creó la partida #${game.nextGameId} a partir de esta.`
+        : !canManage(interaction, game) ? 'Solo quien creó la partida o un admin puede hacer esto.'
+        : null;
+      if (error) return interaction.reply({ content: `❌ ${error}`, flags: MessageFlags.Ephemeral });
+
+      const teams = action === 'revancha' ? game.teams : randomTeams(game.teams.flat(), game.teams);
+      const { game: next, payload } = newGame(interaction, {
+        creatorId: game.creatorId, format: game.format, teams, previousGameId: game.id,
+      });
+      db.updateGame(game.id, { nextGameId: next.id });
+
+      // Quita los botones del mensaje de resultados para que no se creen partidas duplicadas
+      await interaction.update({ components: [] });
+      return interaction.followUp({
+        content: action === 'revancha' ? `🔁 **Revancha** con los mismos equipos (partida #${next.id})` : `🔀 **Equipos rebarajados** (partida #${next.id})`,
+        ...payload,
+      });
+    }
+
     if (!(await checkOpenGame(interaction, game))) return;
 
     if (action === 'cancelar') {
@@ -166,6 +212,6 @@ module.exports = {
         { name: '❌ Perdedores', value: losers.map(line).join('\n') },
       )
       .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
-    await interaction.followUp({ embeds: [results] });
+    await interaction.followUp({ embeds: [results], components: [rematchButtons(game)] });
   },
 };
