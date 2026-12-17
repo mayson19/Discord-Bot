@@ -10,6 +10,12 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/leaderboard` | Clasificación con podio, victorias, derrotas y porcentaje. |
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
+| `/mute todos` · `/mute usuario` | Mutea en la llamada de voz **Among Us** (a todos o a una persona). |
+| `/unmute todos` · `/unmute usuario` | Desmutea. |
+
+### Among Us
+
+`/mute` busca un canal de voz cuyo nombre contenga "Among Us". El mensaje trae botones para **mutear y desmutear a todos** rápido entre rondas. Con todos muteados, quien entre a la llamada se mutea solo, y quien salga se desmutea solo (si no, se quedaría muteado en todo el servidor). Lo pueden usar los admins, el staff y quien tenga el permiso **Silenciar miembros**.
 
 ### Partidas
 
