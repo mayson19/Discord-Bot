@@ -15,7 +15,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/restaurar archivo` | Restaura una copia de seguridad (solo admins). |
 | `/call` | Te dice cuál es tu categoría privada. |
 | `/callate @usuario` | (Solo la corona) Le mueve a la llamada **CALLATE PESAO** (categoría *six seven*), el bot entra y le dice «¡cállate, pesao!», sale, vuelve a donde estaba y se borran la llamada y la categoría. El audio está en `assets/callate.ogg`. |
-| `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior. Al poner el resultado o cancelar la partida, el bot devuelve a todos a su llamada y **borra las llamadas Team 1 y Team 2**. |
+| `/move [partida]` | Mueve a cada equipo de la última partida abierta a las llamadas **Team 1** y **Team 2** (las crea si no existen). También con el botón **🔊 Mover a las calls** de la partida. **↩️ Volver a juntar** devuelve a cada uno a su llamada anterior y **borra las llamadas Team 1 y Team 2**. Al poner el resultado o cancelar la partida, el bot devuelve a todos a su llamada y **borra las llamadas Team 1 y Team 2**. |
 | `/mute todos` · `/mute usuario` | Mutea en la llamada de voz **Among Us** (a todos o a una persona). |
 | `/unmute todos` · `/unmute usuario` | Desmutea. |
 
@@ -50,7 +50,7 @@ Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que
   - **🎟️ acceso**: entra a las salas y escribe en el chat.
   - **👀 lectura**: solo lee el chat.
 
-  En el chat de la categoría hay un único mensaje con el menú **¿Qué quieres hacer?**. Solo el dueño puede usarlo para dar o quitar acceso, meter gente en una sala, moverla o echarla, **cambiar los nombres** (categoría, chat y salas) y el **máximo de personas por sala**, y **cerrar la categoría**, que borra los canales y los tres roles. Una categoría por persona. Quién puede crear se cambia en `/settings` → Roles (por defecto, el rol que se llame "Jefes"; si no existe, el bot lo crea).
+  En el chat de la categoría hay un único mensaje con el menú **¿Qué quieres hacer?**. Solo el dueño puede usarlo para dar o quitar acceso, meter gente en una sala, moverla o echarla, **cambiar los nombres** (categoría, chat y salas) y el **máximo de personas por sala**, y **cerrar la categoría**, que lo borra todo: la categoría, todos sus canales (también los que haya creado el dueño a mano) y los tres roles. Al arrancar, el bot borra también las categorías vacías que se hayan quedado colgadas (🔒 … o *six seven*). Una categoría por persona. Quién puede crear se cambia en `/settings` → Roles (por defecto, el rol que se llame "Jefes"; si no existe, el bot lo crea).
 
 - **#crear-partida**: lo ve todo el mundo, pero solo escribe el bot. Los **Jefes** pulsan el formato (2s…10s), eligen equipos aleatorios o equilibrados y marcan a los jugadores; la partida se publica en el canal. Si ya existe un canal `#crear-partida`, se usa ese.
 

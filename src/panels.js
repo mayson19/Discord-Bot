@@ -51,7 +51,7 @@ async function ensurePanels(guild) {
   // Se cargan aquí para evitar dependencias circulares
   const settings = require('./commands/partidas/settings');
   const mute = require('./commands/amongus/_mute');
-  const { createPanel, migrateZones } = require('./zones');
+  const { createPanel, migrateZones, sweepEmptyCategories } = require('./zones');
   const errors = [];
   const step = (name, fn) => fn().catch((e) => errors.push(`${name}: ${e.message}`));
 
@@ -115,6 +115,7 @@ async function ensurePanels(guild) {
 
   // Paneles de las categorías privadas que ya existen (pasa las antiguas a un solo mensaje)
   await step('categorías', () => migrateZones(guild));
+  await step('limpieza', () => sweepEmptyCategories(guild));
 
   if (errors.length) throw new Error(errors.join(' · '));
 }

@@ -29,7 +29,8 @@ async function getTeamChannels(guild, game, parent) {
 async function cleanupTeamChannels(guild, gameId) {
   const game = db.getGame(gameId);
   const ids = game?.voiceChannels ?? [];
-  if (!ids.length) return;
+  if (!ids.length) return 0;
+  let moved = 0;
   const from = { ...(game.voiceOrigins ?? {}), ...origins.get(String(game.id)) };
   const fallback = Object.values(from).find((id) => !ids.includes(id) && guild.channels.cache.get(id));
   for (const id of ids) {
@@ -37,12 +38,13 @@ async function cleanupTeamChannels(guild, gameId) {
     if (!channel) continue;
     for (const member of channel.members?.values?.() ?? []) {
       const target = [from[member.id], fallback].find((t) => t && !ids.includes(t) && guild.channels.cache.get(t));
-      if (target) await member.voice.setChannel(target, `Fin de la partida #${game.id}`).catch(() => {});
+      if (target) await member.voice.setChannel(target, `Fin de la partida #${game.id}`).then(() => moved++, () => {});
     }
     await channel.delete(`Fin de la partida #${game.id}`).catch((e) => console.error('[move] No pude borrar la llamada:', e.message));
   }
   origins.delete(String(game.id));
   db.updateGame(game.id, { voiceChannels: [] });
+  return moved;
 }
 
 /** Mueve a cada equipo a su llamada. Se usa desde /move y desde el botón de la partida. */
@@ -93,7 +95,7 @@ async function moveTeams(interaction, game) {
       { name: '🔵 Team 1', value: `${channels[0]}\n${lines[0].join('\n')}`, inline: true },
       { name: '🔴 Team 2', value: `${channels[1]}\n${lines[1].join('\n')}`, inline: true },
     )
-    .setFooter({ text: 'Al poner el resultado o cancelar, os devuelvo a vuestra llamada y borro estas' });
+    .setFooter({ text: 'Al juntaros, poner el resultado o cancelar, os devuelvo a vuestra llamada y borro estas' });
   const row = new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`move:back:${game.id}`).setLabel('Volver a juntar').setEmoji('↩️').setStyle(ButtonStyle.Secondary),
   );
@@ -125,21 +127,12 @@ module.exports = {
   async handleButton(interaction, [, gameId]) {
     const game = db.getGame(gameId);
     if (!game || !canMove(interaction.member, game)) {
-      return interaction.reply({ content: '❌ Solo quien creó la partida, un admin o el staff pueden hacer esto.', flags: MessageFlags.Ephemeral });
+      return interaction.reply({ content: '❌ Solo quien creó la partida, los Jefes, los admins o el staff pueden hacer esto.', flags: MessageFlags.Ephemeral });
     }
-    const from = origins.get(String(gameId)) ?? {};
-    const from2 = { ...(game.voiceOrigins ?? {}), ...from };
-    const teamIds = new Set(game.voiceChannels ?? []);
-    let moved = 0;
-    for (const id of game.teams.flat()) {
-      const member = await interaction.guild.members.fetch(id).catch(() => null);
-      const target = from2[id];
-      // Solo se devuelve a quien sigue en una llamada de equipo y sabemos de dónde venía
-      if (!target || !teamIds.has(member?.voice?.channelId)) continue;
-      await member.voice.setChannel(target, `Fin de la partida #${game.id}`).then(() => moved++, () => {});
-    }
-    origins.delete(String(gameId));
-    await interaction.update({ components: [] });
-    return interaction.followUp({ content: `↩️ ${moved} ${moved === 1 ? 'persona devuelta' : 'personas devueltas'} a su llamada.` });
+    // Devuelve a cada uno a su llamada y borra Team 1 y Team 2
+    await interaction.deferUpdate(); // borrar puede tardar más de los 3 segundos que da Discord
+    const moved = await cleanupTeamChannels(interaction.guild, gameId);
+    await interaction.editReply({ components: [] });
+    return interaction.followUp({ content: `↩️ ${moved} ${moved === 1 ? 'persona devuelta' : 'personas devueltas'} a su llamada. Llamadas de equipo borradas.` });
   },
 };

@@ -78,11 +78,44 @@ async function createZone(guild, owner, rawName) {
 
 /** Borra canales, categoría y roles de la categoría privada. */
 async function closeZone(guild, zone) {
-  const { category, text, voices } = channelsOf(guild, zone);
   const reason = 'Categoría privada cerrada';
-  for (const ch of [...voices, text, category]) if (ch) await ch.delete(reason).catch(() => {});
-  for (const id of Object.values(zone.roles)) await guild.roles.cache.get(id)?.delete(reason).catch(() => {});
+  await guild.channels.fetch().catch(() => {}); // lista al día (por si el dueño ha creado o movido canales)
+  const ids = new Set([zone.textId, ...zone.voiceIds]);
+  // Todo lo que haya dentro de la categoría (aunque lo haya creado el dueño) y los canales de la zona
+  const inside = guild.channels.cache.filter((c) => c.parentId === zone.categoryId || ids.has(c.id));
+  const failed = [];
+  for (const ch of inside.values()) await deleteWithRetry(ch, reason).catch((e) => failed.push(`${ch.name}: ${e.message}`));
+  const category = guild.channels.cache.get(zone.categoryId);
+  if (category) await deleteWithRetry(category, reason).catch((e) => failed.push(`${category.name}: ${e.message}`));
+  for (const id of Object.values(zone.roles)) await guild.roles.cache.get(id)?.delete(reason).catch((e) => failed.push(`rol: ${e.message}`));
   db.deleteZone(zone.id);
+  if (failed.length) {
+    console.error('[call] No pude borrar todo al cerrar la categoría:', failed.join(' · '));
+    require('./log').log(guild, { title: '⚠️ No pude borrar todo de una categoría privada', text: failed.join('\n'), type: 'danger' });
+  }
+}
+
+/** Borra un canal y, si falla, lo reintenta una vez (a veces Discord falla a la primera). */
+async function deleteWithRetry(channel, reason) {
+  try {
+    await channel.delete(reason);
+  } catch (err) {
+    if (err.code === 10003) return; // ya no existe
+    await new Promise((ok) => setTimeout(ok, 1500));
+    await channel.delete(reason).catch((e) => { if (e.code !== 10003) throw e; });
+  }
+}
+
+/** Al arrancar: borra categorías vacías que dejó el bot ("🔒 …" sin dueño y "six seven"). */
+async function sweepEmptyCategories(guild) {
+  const { CATEGORY_NAME } = require('./staffChannels');
+  const used = new Set(Object.values(db.allZones()).map((z) => z.categoryId));
+  const leftovers = guild.channels.cache.filter((c) => c.type === ChannelType.GuildCategory
+    && !used.has(c.id) && c.name !== CATEGORY_NAME
+    && (c.name.startsWith('🔒 ') || c.name.toLowerCase() === 'six seven')
+    && !guild.channels.cache.some((x) => x.parentId === c.id));
+  for (const c of leftovers.values()) await c.delete('Categoría vacía que dejó el bot').catch(() => {});
+  return leftovers.size;
 }
 
 // ---------------------------------------------------------------- Panel dentro del chat de la categoría (un solo mensaje)
@@ -193,5 +226,5 @@ function createPanel(guild) {
 }
 
 module.exports = {
-  createZone, closeZone, zoneAlive, channelsOf, zonePanel, peoplePicker, actions, refreshPanel, migrateZones, createPanel, zoneOverwrites, cleanName,
+  createZone, closeZone, sweepEmptyCategories, zoneAlive, channelsOf, zonePanel, peoplePicker, actions, refreshPanel, migrateZones, createPanel, zoneOverwrites, cleanName,
 };
