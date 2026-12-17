@@ -152,3 +152,19 @@ npm start        # reinicia el bot
 ```
 
 Los comandos van en `src/commands/` (un archivo `.js` por comando).
+
+## Tenerlo encendido 24/7 en un servidor (gratis con Oracle Cloud)
+
+En un servidor Linux (Ubuntu) basta con ejecutar:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/mayson19/Discord-Bot/refs/heads/claude/compassionate-archimedes-ci5ycr/scripts/instalar-servidor.sh | bash
+```
+
+El script instala Node.js, descarga el bot, pide el token y los IDs (solo la primera vez) y lo deja como servicio: se enciende solo al arrancar el servidor y se reinicia si falla. Para **actualizar** el bot, vuelve a ejecutar el mismo comando; conserva el `.env` y los puntos.
+
+- Ver lo que hace: `sudo journalctl -u discord-bot -f`
+- Reiniciar: `sudo systemctl restart discord-bot`
+- Apagar: `sudo systemctl stop discord-bot`
+
+> El repositorio tiene que ser público para que el servidor pueda descargarlo. El token nunca se sube: está en `.env`, que git ignora.
