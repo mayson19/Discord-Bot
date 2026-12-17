@@ -2,7 +2,8 @@ const fs = require('node:fs');
 const path = require('node:path');
 
 // Base de datos sencilla en un archivo JSON (data/db.json).
-const DATA_DIR = path.join(__dirname, '..', 'data');
+// En un hosting, DATA_DIR debe apuntar a un disco persistente para no perder los puntos.
+const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
 let db = { nextGameId: 1, games: {}, points: {}, config: {} };
