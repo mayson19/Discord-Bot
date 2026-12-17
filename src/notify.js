@@ -3,7 +3,8 @@ const { EmbedBuilder } = require('discord.js');
 const db = require('./db');
 const { streaks, streakText } = require('./stats');
 
-const GIF = 'https://media.tenor.com/-sqxfT0_cTkAAAAM/ai-dog-ai-dog-dance.gif';
+const GIF = 'https://media.tenor.com/-sqxfT0_cTkAAAAM/ai-dog-ai-dog-dance.gif'; // al ganar
+const LOSS_GIF = 'https://i.pinimg.com/originals/3c/a4/06/3ca40684a8138e980ddfca7fd87e78d2.gif'; // al perder
 const MEDALS = ['🥇', '🥈', '🥉'];
 const fmt = (n) => n.toLocaleString('es-ES');
 const signed = (n) => (n >= 0 ? `+${fmt(n)}` : fmt(n));
@@ -47,7 +48,7 @@ async function notifyPlayers(guild, game, before) {
     const embed = new EmbedBuilder()
       .setColor(won ? 0x57f287 : 0xed4245)
       .setAuthor({ name: guild.name, iconURL: guild.iconURL() ?? undefined })
-      .setTitle(won ? `🏆 ¡Victoria! ${score}` : `💀 Derrota ${score}`)
+      .setTitle(won ? `🏆 ¡Victoria! ${score}` : `💀 Follao ${score}`)
       .setDescription(
         `Partida **#${game.id}** · ${game.format}s · Team ${myTeam + 1}\n` +
         (won ? `Has ganado **${signed(change)}** puntos 🤑` : `Has perdido **${fmt(Math.abs(change))}** puntos 📉`),
@@ -67,7 +68,7 @@ async function notifyPlayers(guild, game, before) {
 
     embed
       .addFields({ name: '📋 Tabla', value: table(ranking, id) })
-      .setImage(GIF)
+      .setImage(won ? GIF : LOSS_GIF)
       .setFooter({ text: 'Usa /perfil en el servidor para ver todas tus estadísticas' });
 
     await guild.client.users
@@ -77,4 +78,4 @@ async function notifyPlayers(guild, game, before) {
   return failed;
 }
 
-module.exports = { notifyPlayers, GIF };
+module.exports = { notifyPlayers, GIF, LOSS_GIF };
