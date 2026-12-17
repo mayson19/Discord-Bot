@@ -23,7 +23,10 @@ module.exports = {
       const n = await registerCommands({ token: process.env.DISCORD_TOKEN, clientId: client.application.id, guildId });
       console.log(`✅ ${n} comando(s) registrados en el servidor.`);
     } catch (err) {
-      console.error('❌ No se pudieron registrar los comandos (¿GUILD_ID correcto y el bot está en ese servidor?):', err.message);
+      // Si Discord rechaza uno, no se registra ninguno: se muestra el motivo exacto
+      const detail = err.rawError?.errors ? JSON.stringify(err.rawError.errors) : '';
+      console.error(`❌ Discord no ha aceptado los comandos: ${err.message} ${detail}`);
+      if (err.status === 404 || err.status === 403) console.error('   ¿GUILD_ID correcto y el bot está en ese servidor?');
     }
 
     const guild = client.guilds.cache.get(guildId);

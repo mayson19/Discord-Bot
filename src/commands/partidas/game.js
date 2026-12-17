@@ -18,18 +18,21 @@ const MAX_PLAYERS = Math.max(...FORMATS);
 
 const builder = new SlashCommandBuilder()
   .setName('game')
-  .setDescription('Crea una partida con equipos aleatorios')
+  .setDescription('Crea una partida (equipos aleatorios o equilibrados)')
   .setContexts(InteractionContextType.Guild)
   .addIntegerOption((o) =>
     o.setName('formato').setDescription('Número total de jugadores').setRequired(true)
       .addChoices(...FORMATS.map((n) => ({ name: `${n}s (${n / 2} vs ${n / 2})`, value: n }))),
-  )
-  .addStringOption((o) =>
-    o.setName('equipos').setDescription('Cómo repartir los equipos (por defecto, aleatorios)')
-      .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por puntos', value: 'equilibrado' }),
   );
+// Discord exige que las opciones obligatorias vayan antes que las opcionales
 for (let i = 1; i <= MAX_PLAYERS; i++) {
   builder.addUserOption((o) => o.setName(`jugador${i}`).setDescription(`Jugador ${i}`).setRequired(i <= 2));
+  if (i === 2) {
+    builder.addStringOption((o) =>
+      o.setName('equipos').setDescription('Cómo repartir los equipos (por defecto, aleatorios)')
+        .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por puntos', value: 'equilibrado' }),
+    );
+  }
 }
 
 const mentionList = (ids) => ids.map((id) => `<@${id}>`).join('\n');
