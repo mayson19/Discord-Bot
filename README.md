@@ -68,9 +68,9 @@ Mensaje privado con un menú de secciones. Lo pueden abrir quienes tengan **Gest
 
 - **🛡️ Roles y permisos**: roles de staff, roles que pueden crear partidas, roles que pueden gestionar cualquier partida y roles que pueden crear categorías privadas.
 - **🏆 Rol TOP 3**: rol que el bot da automáticamente a los tres primeros (y quita al bajar). Se puede crear desde el panel. El rol del bot debe estar por encima.
-- **🎯 Puntos**: puntos por ganar, perder y por ronda, bonus de racha; reiniciar el ranking (antes guarda una copia).
+- **🎯 Puntos**: puntos por ganar, perder y por ronda, bonus de racha; **reiniciar toda la tabla** (puntos y estadísticas de todos a cero; antes guarda una copia).
 - **📋 Registro y copias**: ver los canales privados, hacer una copia al momento o volver a crear los canales.
-- **👥 Jugadores**: cambiar los puntos de alguien (valor exacto o `+200` / `-200`) o quitarlo de la tabla.
+- **👥 Jugadores**: cambiar los puntos de alguien (valor exacto o `+200` / `-200`), quitarlo de la tabla o **reiniciar a varios a la vez** (puntos, victorias, derrotas y rachas). El historial de partidas no se borra: simplemente deja de contar para ellos.
 - **🎮 Partidas**: corregir el resultado de las últimas partidas (recalcula los puntos) o anularlas (devuelve los puntos).
 
 Todo se guarda en `data/db.json`.

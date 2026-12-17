@@ -31,10 +31,13 @@ function computeChanges(game, r1, r2) {
   return { changes, winnerIdx, diff, streaks };
 }
 
+/** Solo los jugadores para los que cuenta la partida (si alguien se reinició después, no se le tocan los puntos). */
+const onlyCounted = (game, changes) => Object.fromEntries(Object.entries(changes).filter(([id]) => db.counts(game, id)));
+
 /** Deshace los puntos que dio una partida. */
 function revertPoints(game) {
   if (!game.pointChanges) return;
-  const undo = Object.fromEntries(Object.entries(game.pointChanges).map(([id, d]) => [id, -d]));
+  const undo = Object.fromEntries(Object.entries(onlyCounted(game, game.pointChanges)).map(([id, d]) => [id, -d]));
   db.addPoints(game.guildId, undo);
 }
 
@@ -42,7 +45,7 @@ function revertPoints(game) {
 function setResult(game, r1, r2) {
   revertPoints(game);
   const { changes, winnerIdx, diff, streaks } = computeChanges(game, r1, r2);
-  db.addPoints(game.guildId, changes);
+  db.addPoints(game.guildId, onlyCounted(game, changes));
   db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, streaks, finishedAt: game.finishedAt ?? Date.now() });
   return { changes, winnerIdx, diff, streaks };
 }

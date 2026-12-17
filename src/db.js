@@ -6,7 +6,7 @@ const path = require('node:path');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, meta: {} };
+let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, meta: {} };
 
 // Configuración por defecto de cada servidor (se cambia con /settings)
 const DEFAULT_CONFIG = {
@@ -32,6 +32,7 @@ const DEFAULT_CONFIG = {
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 db.zones ??= {};
+db.resets ??= {};
 
 function save() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -39,6 +40,12 @@ function save() {
   fs.writeFileSync(tmp, JSON.stringify(db, null, 2));
   fs.renameSync(tmp, FILE); // escritura atómica: evita corromper el archivo si se apaga a mitad
 }
+
+// --- Reinicios de estadísticas: las partidas terminadas antes del reinicio no cuentan para ese jugador
+const resetAt = (guildId, userId) => Math.max(db.resets[guildId]?.all ?? 0, db.resets[guildId]?.users?.[userId] ?? 0);
+const finishedAt = (g) => g.finishedAt ?? Date.now();
+/** ¿Cuenta esta partida para las estadísticas (y los puntos) de este jugador? */
+const counts = (g, userId) => finishedAt(g) >= resetAt(g.guildId, userId);
 
 module.exports = {
   createGame(data) {
@@ -77,6 +84,23 @@ module.exports = {
     db.points[guildId] = {};
     save();
   },
+  /** Reinicia TODA la tabla: puntos y estadísticas de todos (el historial de partidas se guarda). */
+  resetAll(guildId) {
+    db.points[guildId] = {};
+    db.resets[guildId] = { all: Date.now(), users: {} };
+    save();
+  },
+  /** Reinicia puntos y estadísticas de varios jugadores. */
+  resetPlayers(guildId, userIds) {
+    const r = (db.resets[guildId] ??= { all: 0, users: {} });
+    r.users ??= {};
+    for (const id of userIds) {
+      r.users[id] = Date.now();
+      if (db.points[guildId]) delete db.points[guildId][id];
+    }
+    save();
+  },
+  counts,
   getConfig: (guildId) => ({ ...DEFAULT_CONFIG, ...db.config[guildId] }),
   setConfig(guildId, changes) {
     db.config[guildId] = { ...DEFAULT_CONFIG, ...db.config[guildId], ...changes };
@@ -95,20 +119,22 @@ module.exports = {
       if (g.guildId !== guildId || g.status !== 'terminada') continue;
       const winner = g.result[0] > g.result[1] ? 0 : 1;
       g.teams.forEach((team, i) => team.forEach((id) => {
+        if (!counts(g, id)) return;
         const s = (stats[id] ??= { wins: 0, losses: 0 });
         if (i === winner) s.wins++; else s.losses++;
       }));
     }
     return stats;
   },
-  countGames: (guildId) => Object.values(db.games).filter((g) => g.guildId === guildId && g.status === 'terminada').length,
+  countGames: (guildId) => Object.values(db.games)
+    .filter((g) => g.guildId === guildId && g.status === 'terminada' && finishedAt(g) >= (db.resets[guildId]?.all ?? 0)).length,
   /**
    * Partidas terminadas de un jugador, de más reciente a más antigua: [{ game, won, team }].
    * Con beforeId, solo las anteriores a esa partida.
    */
   playerHistory(guildId, userId, beforeId = Infinity) {
     return Object.values(db.games)
-      .filter((g) => g.guildId === guildId && g.status === 'terminada' && g.id < beforeId && g.teams.flat().includes(userId))
+      .filter((g) => g.guildId === guildId && g.status === 'terminada' && g.id < beforeId && g.teams.flat().includes(userId) && counts(g, userId))
       .sort((a, b) => b.id - a.id)
       .map((g) => {
         const team = g.teams[0].includes(userId) ? 0 : 1;
@@ -158,7 +184,7 @@ module.exports = {
   /** Sustituye toda la base de datos por una copia. */
   importAll(data) {
     if (!data || typeof data !== 'object' || !data.games || !data.points) throw new Error('El archivo no es una copia válida del bot.');
-    db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, meta: {}, ...data };
+    db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, meta: {}, ...data };
     save();
   },
   getTop3Holders: (guildId) => db.top3[guildId] ?? [],

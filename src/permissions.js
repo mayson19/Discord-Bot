@@ -27,9 +27,9 @@ function canManageGame(member, game) {
   return member?.id === game.creatorId || isAdmin(member) || isJefe(member, game.guildId) || hasAnyRole(member, managerRoles);
 }
 
-/** ¿Puede abrir /settings? Admins (Gestionar servidor) y los roles de staff configurados. */
+/** ¿Puede abrir /settings? Admins (Gestionar servidor), la corona y los roles de staff configurados. */
 function canOpenSettings(member, guildId) {
-  return isAdmin(member) || hasAnyRole(member, db.getConfig(guildId).staffRoles);
+  return isAdmin(member) || isCrown(member, guildId) || hasAnyRole(member, db.getConfig(guildId).staffRoles);
 }
 
 /** ¿Puede crear una categoría privada en #crear-calls? Admins y los roles configurados (Jefes). */

@@ -139,7 +139,7 @@ function pointsView(guild) {
     );
   const row = new ActionRowBuilder().addComponents(
     button('points-edit', 'Editar valores', ButtonStyle.Primary, '✏️'),
-    button('reset', 'Reiniciar ranking', ButtonStyle.Danger, '🔄'),
+    button('reset', 'Reiniciar toda la tabla', ButtonStyle.Danger, '🔄'),
   );
   return { embeds: [embed], components: [navRow('puntos'), row] };
 }
@@ -148,11 +148,14 @@ function playersView(guild) {
   const ranking = db.getRanking(guild.id);
   const lines = ranking.slice(0, 15).map(([id, pts], i) => `\`#${i + 1}\` <@${id}> — **${fmt(pts)}**`);
   const embed = baseEmbed('👥 Jugadores')
-    .setDescription(`Elige un jugador en el menú para cambiar sus puntos o quitarlo de la tabla.\n\n${lines.join('\n') || '*Todavía no hay nadie en la tabla.*'}${ranking.length > 15 ? `\n*…y ${ranking.length - 15} más*` : ''}`);
+    .setDescription(`Elige un jugador en el primer menú para cambiar sus puntos o quitarlo de la tabla.\nEn el segundo puedes elegir **a varios a la vez** para reiniciar sus puntos y estadísticas.\n\n${lines.join('\n') || '*Todavía no hay nadie en la tabla.*'}${ranking.length > 15 ? `\n*…y ${ranking.length - 15} más*` : ''}`);
   const select = new ActionRowBuilder().addComponents(
     new UserSelectMenuBuilder().setCustomId('settings:player').setPlaceholder('🔎 Buscar jugador…'),
   );
-  return { embeds: [embed], components: [navRow('jugadores'), select] };
+  const multi = new ActionRowBuilder().addComponents(
+    new UserSelectMenuBuilder().setCustomId('settings:reset-players').setPlaceholder('🔄 Reiniciar a varios a la vez…').setMinValues(1).setMaxValues(25),
+  );
+  return { embeds: [embed], components: [navRow('jugadores'), select, multi] };
 }
 
 async function playerView(guild, userId) {
@@ -311,8 +314,9 @@ function panelMessage(guild) {
 // ---------------------------------------------------------------- Comando
 
 // Todo lo que cambia puntos: solo la corona
+const pendingReset = new Map(); // quién → jugadores elegidos para reiniciar (hasta que confirme)
 const CROWN_ONLY = [
-  'points', 'points-edit', 'reset', 'reset-confirm', 'player-points', 'player-remove', 'player-remove-confirm',
+  'points', 'points-edit', 'reset', 'reset-confirm', 'reset-players-confirm', 'player-points', 'player-remove', 'player-remove-confirm',
   'game-edit', 'game-void', 'game-void-confirm',
 ];
 async function crownOnly(interaction) {
@@ -371,6 +375,16 @@ module.exports = {
     }
 
     if (action === 'player') return show(interaction, await playerView(guild, interaction.values[0]));
+    if (action === 'reset-players') {
+      if (!isCrown(interaction.member, guild.id)) return crownOnly(interaction);
+      const ids = interaction.values.filter((id) => !interaction.users?.get(id)?.bot);
+      pendingReset.set(interaction.user.id, ids);
+      return show(interaction, confirmView(
+        `Reiniciar a ${ids.length} ${ids.length === 1 ? 'jugador' : 'jugadores'}`,
+        `Se pondrán a cero los **puntos** y las **estadísticas** (victorias, derrotas, rachas y últimas partidas) de:\n${ids.map((id) => `<@${id}>`).join(' ')}\n\nAntes guardo una copia en el canal de copias, por si acaso.`,
+        'reset-players-confirm', 'jugadores',
+      ));
+    }
     if (action === 'game') return show(interaction, gameView(guild, interaction.values[0]));
   },
 
@@ -425,13 +439,23 @@ module.exports = {
           textInput('streakBonus', 'Racha: puntos extra por victoria (0 = no)', c.streakBonus),
         ));
       case 'reset':
-        return show(interaction, confirmView('Reiniciar ranking', 'Se pondrán a **cero los puntos de todos** los jugadores.\nLas partidas jugadas se mantienen en el historial.\n\n**No se puede deshacer.**', 'reset-confirm', 'puntos'));
+        return show(interaction, confirmView('Reiniciar toda la tabla', 'Se pondrá **toda la tabla a cero**: los **puntos** y las **estadísticas** (victorias, derrotas, rachas y últimas partidas) de **todos** los jugadores.\n\nAntes guardo una copia en el canal de copias, por si acaso.', 'reset-confirm', 'puntos'));
       case 'reset-confirm': {
-        await sendBackup(guild, 'Copia antes de reiniciar el ranking');
-        db.resetPoints(guild.id);
-        log(guild, { title: '🔄 Ranking reiniciado', text: 'Se ha guardado una copia justo antes en el canal de copias.', user: interaction.member, type: 'danger' });
+        await sendBackup(guild, 'Copia antes de reiniciar toda la tabla');
+        db.resetAll(guild.id);
+        log(guild, { title: '🔄 Tabla reiniciada entera', text: 'Puntos y estadísticas de todos a cero. Hay una copia justo antes en el canal de copias.', user: interaction.member, type: 'danger' });
         const warning = await syncTop3(guild);
-        return show(interaction, pointsView(guild), withWarning('✅ Ranking reiniciado.', warning));
+        return show(interaction, pointsView(guild), withWarning('✅ Tabla reiniciada: todos a cero.', warning));
+      }
+      case 'reset-players-confirm': {
+        const ids = pendingReset.get(interaction.user.id) ?? [];
+        pendingReset.delete(interaction.user.id);
+        if (!ids.length) return show(interaction, playersView(guild), '⚠️ No hay nadie elegido. Vuelve a elegirlos.');
+        await sendBackup(guild, `Copia antes de reiniciar a ${ids.length} jugador(es)`);
+        db.resetPlayers(guild.id, ids);
+        log(guild, { title: '🔄 Jugadores reiniciados', text: `Puntos y estadísticas a cero: ${ids.map((id) => `<@${id}>`).join(' ')}`, user: interaction.member, type: 'danger' });
+        const warning = await syncTop3(guild);
+        return show(interaction, playersView(guild), withWarning(`✅ ${ids.length} ${ids.length === 1 ? 'jugador reiniciado' : 'jugadores reiniciados'}.`, warning));
       }
 
       // --- Jugadores
