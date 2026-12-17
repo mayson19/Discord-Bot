@@ -31,12 +31,25 @@ fi
 cd "$DIR"
 npm ci --omit=dev --no-audit --no-fund
 
-if [ ! -f .env ]; then
+# Pregunta un dato hasta que se escriba algo válido.
+ask() { # ask <variable> <texto> <regex> [secreto]
+  local value
+  while true; do
+    if [ "${4:-}" = secreto ]; then read -rsp "$2: " value </dev/tty; echo; else read -rp "$2: " value </dev/tty; fi
+    value="$(printf '%s' "$value" | tr -d '[:space:]')"
+    if [[ "$value" =~ $3 ]]; then printf -v "$1" '%s' "$value"; return; fi
+    echo "   ❌ Eso no parece correcto. Vuelve a pegarlo."
+  done
+}
+
+if [ ! -f .env ] || ! grep -qE '^DISCORD_TOKEN=.+' .env; then
   say "Configuración (solo la primera vez)"
+  # Descarta lo que se haya pulsado mientras se instalaba (p. ej. Enter), para que no cuente como respuesta
+  while read -r -t 0.1 -n 10000 _ </dev/tty 2>/dev/null; do :; done
   echo "Pega cada dato y pulsa Enter. El token no se verá al pegarlo: es normal."
-  read -rsp "DISCORD_TOKEN: " TOKEN </dev/tty; echo
-  read -rp  "CLIENT_ID (Application ID): " CLIENT_ID </dev/tty
-  read -rp  "GUILD_ID (ID de tu servidor): " GUILD_ID </dev/tty
+  ask TOKEN "DISCORD_TOKEN" '^[A-Za-z0-9_.-]{50,}$' secreto
+  ask CLIENT_ID "CLIENT_ID (Application ID)" '^[0-9]{15,25}$'
+  ask GUILD_ID "GUILD_ID (ID de tu servidor)" '^[0-9]{15,25}$'
   umask 077
   cat > .env <<ENV
 DISCORD_TOKEN=$TOKEN
