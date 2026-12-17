@@ -6,7 +6,7 @@ const {
 const db = require('../../db');
 const { canOpenSettings, isAdmin } = require('../../permissions');
 const { setResult, voidGame, parseResult } = require('../../games');
-const { syncTop3 } = require('../../top3');
+const { syncTop3, top3Problem } = require('../../top3');
 const { log } = require('../../log');
 const { sendBackup } = require('../../backup');
 const { ensureStaffChannels } = require('../../staffChannels');
@@ -112,6 +112,7 @@ function top3View(guild) {
     .addFields(
       { name: 'Rol actual', value: c.top3Role ? `<@&${c.top3Role}>` : '*Sin configurar*', inline: true },
       { name: 'Lo tienen ahora', value: holders.length ? holders.map((id) => `<@${id}>`).join('\n') : '*Nadie*', inline: true },
+      { name: 'Estado', value: c.top3Role ? (top3Problem(guild) ? `⚠️ ${top3Problem(guild)}` : '✅ Puedo dar y quitar el rol sin problema') : '⏸️ Desactivado', inline: false },
     );
   const row = new ActionRowBuilder().addComponents(
     button('top3-create', 'Crear rol «TOP 3 🏆»', ButtonStyle.Success, '✨'),
@@ -335,7 +336,7 @@ module.exports = {
       if (arg === 'top3Role') {
         const old = db.getConfig(guild.id).top3Role;
         const role = interaction.values[0] ?? null;
-        db.setConfig(guild.id, { top3Role: role });
+        db.setConfig(guild.id, { top3Role: role, top3Disabled: !role });
         log(guild, { title: '🏆 Rol TOP 3 cambiado', text: role ? `<@&${role}>` : 'Desactivado', user: interaction.member });
         const warning = role !== old ? await syncTop3(guild, old) : null;
         return show(interaction, top3View(guild), withWarning(role ? '✅ Rol de TOP 3 guardado y repartido.' : '✅ Rol de TOP 3 desactivado.', warning));
@@ -371,14 +372,14 @@ module.exports = {
           .catch(() => null);
         if (!role) return show(interaction, top3View(guild), '⚠️ No pude crear el rol. ¿Tengo el permiso **Gestionar roles**?');
         const old = c.top3Role;
-        db.setConfig(guild.id, { top3Role: role.id });
+        db.setConfig(guild.id, { top3Role: role.id, top3Disabled: false });
         log(guild, { title: '🏆 Rol TOP 3 creado', text: `${role}`, user: interaction.member });
         const warning = await syncTop3(guild, old);
         return show(interaction, top3View(guild), withWarning(`✅ He creado ${role} y se lo he dado al top 3.`, warning));
       }
       case 'top3-off': {
         const old = c.top3Role;
-        db.setConfig(guild.id, { top3Role: null });
+        db.setConfig(guild.id, { top3Role: null, top3Disabled: true });
         log(guild, { title: '🏆 Rol TOP 3 desactivado', user: interaction.member });
         const warning = await syncTop3(guild, old);
         return show(interaction, top3View(guild), withWarning('✅ Rol de TOP 3 desactivado y retirado.', warning));

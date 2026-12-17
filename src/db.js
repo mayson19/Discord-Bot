@@ -12,6 +12,7 @@ let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {
 const DEFAULT_CONFIG = {
   staffRoles: [], // roles que pueden abrir /settings (además de quien tenga "Gestionar servidor")
   top3Role: null, // rol que se da automáticamente al top 3 del ranking
+  top3Disabled: false, // true si alguien lo ha desactivado en /settings (si no, el bot crea el rol solo)
   playerRoles: [], // roles que pueden crear partidas (vacío = todo el mundo)
   managerRoles: [], // roles que pueden poner resultados/cancelar cualquier partida
   winPoints: 1000,

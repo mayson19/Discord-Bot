@@ -3,6 +3,7 @@ const { registerCommands } = require('../registerCommands');
 const { ensureStaffChannels } = require('../staffChannels');
 const { scheduleBackups } = require('../backup');
 const { ensurePanels } = require('../panels');
+const { ensureTop3Role, syncTop3 } = require('../top3');
 
 module.exports = {
   name: Events.ClientReady,
@@ -39,6 +40,14 @@ module.exports = {
       console.log('📌 Paneles de ⚙️-settings, #amongus, #crear-calls y #crear-partida listos.');
     } catch (err) {
       console.error('❌ Algún panel no se pudo preparar:', err.message);
+    }
+    // Rol TOP 3: se crea si no hay ninguno y se reparte al arrancar
+    try {
+      await ensureTop3Role(guild);
+      const problem = await syncTop3(guild);
+      console.log(problem ? `⚠️ Rol TOP 3: ${problem.replace(/\*\*/g, '')}` : '🏆 Rol TOP 3 repartido.');
+    } catch (err) {
+      console.error('❌ No pude preparar el rol de TOP 3:', err.message);
     }
     scheduleBackups(guild);
   },
