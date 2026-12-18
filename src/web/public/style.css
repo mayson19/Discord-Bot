@@ -459,3 +459,34 @@ textarea.in.drop { border-color: var(--salmon); box-shadow: 0 0 0 3px rgba(232, 
 body.captura .shell { max-width: 900px; padding: 16px; min-height: 0; }
 body.captura .main { padding: 26px 28px 30px; }
 body.captura .row { pointer-events: none; }
+
+/* Tournament tracker */
+.g-torneos { grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr); align-items: start; margin-bottom: 8px; }
+@media (max-width: 1000px) { .g-torneos { grid-template-columns: 1fr; } }
+.chips-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 0 0 18px; }
+.warnbox { border-color: rgba(242, 184, 75, .45); margin-bottom: 20px; }
+.tdrop { margin-top: 14px; padding: 22px; border: 2px dashed rgba(255, 255, 255, .18); border-radius: 16px; text-align: center; color: var(--muted); cursor: pointer; transition: .15s; }
+.tdrop:hover, .tdrop.on { border-color: var(--salmon); color: var(--text); background: rgba(232, 119, 95, .08); }
+.tprev { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.tprev img { max-width: 220px; max-height: 140px; border-radius: 12px; border: 1px solid var(--line); }
+.ttable { width: 100%; border-collapse: collapse; font-size: 14px; border-radius: 12px; overflow: hidden; }
+.ttable th { text-align: left; padding: 10px 12px; background: rgba(255, 255, 255, .07); font-weight: 700; }
+.ttable td { padding: 9px 12px; border-top: 1px solid var(--line); color: var(--muted); }
+.ttable td:first-child { color: var(--text); font-weight: 700; white-space: nowrap; }
+.tres { display: flex; gap: 14px; align-items: flex-start; }
+.tpic img { width: 132px; height: 88px; object-fit: cover; border-radius: 10px; border: 1px solid var(--line); display: block; }
+.tinfo { flex: 1; min-width: 0; }
+.tplace { font-size: 20px; font-weight: 800; margin: 6px 0 2px; }
+.tpts { font-size: 15px; color: var(--green); margin-left: 6px; }
+.mult { color: #f2b84b; }
+.tplayers { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; font-size: 14px; }
+.tplayers span { display: inline-flex; align-items: center; gap: 6px; }
+.tplayers img, .tplayers .noav { width: 24px; height: 24px; font-size: 11px; }
+@media (max-width: 760px) { .tres { flex-direction: column; } .tpic img { width: 100%; height: auto; max-height: 200px; } }
+.tgames { grid-template-columns: repeat(auto-fill, minmax(440px, 1fr)); }
+@media (max-width: 760px) { .tgames { grid-template-columns: 1fr; } }
+.tres .gh { gap: 10px; align-items: center; margin-bottom: 0; color: var(--text); opacity: .85; }
+.tres .gh .pill { flex: none; margin: 0; }
+.tres .btn { white-space: nowrap; }
+.warnbox .game { background: rgba(20, 8, 10, .55); }
+.tres .btns .btn { flex: none; width: auto; }

@@ -48,6 +48,8 @@ module.exports = {
     } catch (err) {
       console.error('❌ Algún panel no se pudo preparar:', err.message);
     }
+    // Canal público #🏁-torneos (tournament tracker)
+    await require('../tournaments').ensureTournamentsChannel(guild).catch((err) => console.error('❌ No pude crear #🏁-torneos:', err.message));
     const crown = ensureCrownRole(guild);
     console.log(crown ? `👑 Corona (único que cambia puntos): ${crown.name}` : '👑 Sin rol de corona: solo el dueño del servidor cambia puntos.');
 

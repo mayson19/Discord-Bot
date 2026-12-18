@@ -132,6 +132,45 @@ async function gameView(guild, g) {
   };
 }
 
+// ------------------------------------------------------------ Tournament tracker
+
+const tt = require('../tournaments');
+const tView = (t, names) => ({
+  id: t.id, type: tt.TYPES[t.type].name, mult: tt.TYPES[t.type].mult, placement: t.placement, name: t.name, points: t.points,
+  status: t.status, createdAt: t.createdAt, reason: t.reason ?? null, image: Boolean(t.image),
+  players: t.players.map((id) => names[id] ?? { id, name: 'Ex-miembro' }), by: names[t.by]?.name ?? null,
+});
+
+async function tournaments({ guild, user, member }) {
+  const rows = tt.ranking(guild.id);
+  const all = db.tournaments(guild.id).sort((a, b) => b.id - a.id);
+  const canReview = canOpenSettings(member, guild.id);
+  const recent = all.filter((t) => t.status === 'aprobado').slice(0, 30);
+  const mine = all.filter((t) => t.players.includes(user.id) || t.by === user.id).slice(0, 20);
+  const pending = canReview ? all.filter((t) => t.status === 'pendiente') : [];
+  const names = byId(await whoMany(guild, [...rows.map((r) => r.id), ...[...recent, ...mine, ...pending].flatMap((t) => [t.by, ...t.players])]));
+  return {
+    tiers: tt.TIERS.map((t) => ({ mult: t.mult, types: t.types.map(([id, name]) => ({ id, name })) })),
+    brackets: tt.BRACKETS.map(([upTo, points], i) => ({ label: tt.bracketLabel(i), upTo, points })),
+    maxPlace: tt.MAX_PLACE,
+    ranking: rows.map((r, i) => ({ pos: i + 1, ...names[r.id], points: r.points, results: r.results, best: r.best })),
+    recent: recent.map((t) => tView(t, names)),
+    mine: mine.map((t) => tView(t, names)),
+    pending: pending.map((t) => tView(t, names)),
+    canReview,
+  };
+}
+
+/** Captura de un resultado: las aprobadas las ve cualquiera; las otras, sus jugadores y el staff. */
+function tournamentPic({ guild, user, member }, id) {
+  const t = db.getTournament(Number(id));
+  if (!t || t.guildId !== guild.id || !t.image) fail(404, 'No encontrado.');
+  if (t.status !== 'aprobado' && t.by !== user.id && !t.players.includes(user.id) && !canOpenSettings(member, guild.id)) fail(404, 'No encontrado.');
+  const file = tt.picPath(t);
+  if (!require('node:fs').existsSync(file)) fail(404, 'No encontrado.');
+  return { file, type: tt.EXT[require('node:path').extname(file).slice(1)] };
+}
+
 async function games({ guild }, limit = 30) {
   const list = db.games(guild.id, (g) => g.status !== 'cancelada').sort((a, b) => b.id - a.id).slice(0, Math.min(limit, 100));
   return Promise.all(list.map((g) => gameView(guild, g)));
@@ -253,6 +292,33 @@ const MEMBER_ACTIONS = {
       return { ok: '¡Todos listos! La partida empieza.' };
     }
     return { ok: `Listo. Faltan ${r.game.teams.flat().length - r.game.ready.length} jugador(es).` };
+  },
+
+  /** Subir un resultado de torneo (queda pendiente hasta que lo apruebe el staff). */
+  async tournamentSubmit({ guild, member }, { type, placement, name, teammates, image }) {
+    const mates = ids(teammates ?? []).filter((id) => id !== member.id);
+    if (!image || typeof image.data !== 'string') fail(400, 'Falta la captura del resultado.');
+    const buf = Buffer.from(image.data, 'base64');
+    try {
+      const t = await tt.submit(guild, { by: member.id, teammates: mates, type, placement: Number(placement), name, image: buf });
+      log(guild, { title: `🏁 Resultado de torneo subido · #${t.id}`, text: `${tt.TYPES[t.type].name} · Top ${fmt(t.placement)} · ${t.players.map((p) => `<@${p}>`).join(' ')} · +${fmt(t.points)} si se aprueba`, user: member });
+      return { ok: `Resultado #${t.id} enviado: +${fmt(t.points)} puntos cuando lo apruebe el staff.` };
+    } catch (e) {
+      if (e.user) fail(400, e.message.replace(/\*\*/g, ''));
+      throw e;
+    }
+  },
+
+  /** Aprobar o rechazar un resultado de torneo (solo staff). */
+  async tournamentReview({ guild, member }, { id, approve, reason }) {
+    if (!canOpenSettings(member, guild.id)) fail(403, 'Solo el staff puede revisar resultados.');
+    try {
+      const t = await tt.review(guild, id, member, Boolean(approve), reason);
+      return { ok: approve ? `Resultado #${t.id} aprobado: +${fmt(t.points)}.` : `Resultado #${t.id} rechazado.` };
+    } catch (e) {
+      if (e.user) fail(400, e.message);
+      throw e;
+    }
   },
 
   /** Votar el resultado: uno de cada equipo. Si coinciden se pone solo; si no, lo decide la corona. */
@@ -558,4 +624,4 @@ const ACTIONS = {
 };
 
 module.exports = {
-  MEMBER_ACTIONS, HttpError, fail, me, leaderboard, profile, games, seasons, chipsRanking, adminState, searchMembers, ACTIONS, CONFIG_FIELDS };
+  MEMBER_ACTIONS, HttpError, fail, me, leaderboard, tournaments, tournamentPic, profile, games, seasons, chipsRanking, adminState, searchMembers, ACTIONS, CONFIG_FIELDS };

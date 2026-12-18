@@ -13,6 +13,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/fichas` | Tus fichas de apuestas, el ranking de los más ricos y **200 fichas gratis al día**. |
 | `/temporada` | Temporada actual, cuándo acaba, quién va ganando y campeones anteriores. |
 | `/page` | Enlace a la web del servidor (tabla, perfiles, partidas y panel). Si la web aún no está encendida, lo avisa solo a quien lo usa. |
+| `/torneo subir` · `/torneo ranking` · `/torneo puntos` | Tournament tracker: subir tu puesto en un torneo de Fortnite con una captura, ver el ranking de torneos y cómo se puntúa. |
 | `/leaderboard` | Clasificación con podio, victorias, derrotas y porcentaje. |
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
@@ -83,6 +84,14 @@ El bot crea el canal **#🏆-salón-de-la-fama** (todos lo ven, solo escribe el 
 - **Tabla**: en ese canal hay **una captura de la tabla de la web** (la de «Leaderboard») con el premio de los tres primeros (**5€, 3€ y 2€**). Se actualiza sola cada vez que cambian los puntos, editando el mismo mensaje y sin avisar a nadie. La captura la hace el propio servidor con un navegador invisible que instala `instalar-servidor.sh`; al actualizar el bot dice si la captura funciona (✅ o ❌).
 - **MVP de la semana**: cada **domingo a las 21:00** (hora de España), quien más puntos haya ganado en los últimos 7 días se lleva el rol **⭐ MVP de la semana** hasta el domingo siguiente.
 - **Temporadas**: el **día 1 de cada mes** se cierra la temporada: se guarda el podio, se anuncia, el primero se lleva el rol **👑 Campeón de temporada** y **la tabla vuelve a 0** (antes se hace una copia). Los logros, las fichas y el historial se mantienen. Se puede desactivar o cerrar a mano en `/settings` → ✨ Extras (solo la corona).
+
+### 🏁 Tournament tracker (torneos de Fortnite)
+- Cada jugador sube su puesto con `/torneo subir` (tipo de torneo, puesto, captura y, si es en equipo, hasta 3 compañeros) o desde la web, en **Torneos**.
+- El resultado llega a **#🏁-revisar-torneos** (solo staff) con la captura y los botones **Aprobar / Rechazar**. Al aprobarlo se publica en **#🏁-torneos** y a los jugadores les llega un MD; si se rechaza, le llega el motivo.
+- Puntos = **puntos del puesto × multiplicador del torneo**. En equipo, cada uno se lleva los puntos. Es un ranking aparte de la tabla de partidas.
+  - Multiplicador: ×0.8 Shop / Ranked / OG Cups · ×1.0 Cash, Victory, Div Cups, Solo Series Quals, PS Cup, RES Opens/PI/Heats · ×1.2 Div Cup Finals, RES Qual Finals, FNCS Heats, Solo Series Final · ×1.4 FNCS Major Finals, RES Champs, Summit UB/LB · ×1.6 Summit Final, Global Champs.
+  - Puesto: Top 1 = 100 · Top 3 = 85 · Top 10 = 70 · Top 25 = 55 · Top 50 = 45 · Top 100 = 35 · Top 250 = 25 · Top 500 = 18 · Top 1000 = 12 · Top 2500 = 6 · Top 5000 = 3. Más allá del 5000 no puntúa.
+- No se puede subir dos veces el mismo resultado, y cada jugador puede tener como mucho 5 pendientes. Las capturas se guardan en `data/torneos/`.
 
 ### Bienvenidas
 

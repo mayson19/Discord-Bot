@@ -32,6 +32,7 @@ const ICONS = {
   temporadas: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
   fichas: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 1.8-1.3 1.7-3 1.7-3 .8-3 1.8 1.3 1.8 3 1.8 3-.8 3-1.8"/>',
   perfil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  torneos: '<path d="M5 21V4M5 4h11l-2 4 2 4H5"/>',
   admin: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/>',
 };
 
@@ -86,7 +87,7 @@ function confirmBox(title, text, okLabel = 'Sí, hacerlo', danger = true) {
 // ------------------------------------------------------------ Marco
 
 function renderNav(route) {
-  const items = [['#/', 'home', 'Inicio'], ['#/tabla', 'tabla', 'Tabla'], ['#/partidas', 'partidas', 'Partidas'], ['#/temporadas', 'temporadas', 'Temporadas'], ['#/fichas', 'fichas', 'Fichas'], [`#/perfil/${state.me.user.id}`, 'perfil', 'Mi perfil']];
+  const items = [['#/', 'home', 'Inicio'], ['#/tabla', 'tabla', 'Tabla'], ['#/partidas', 'partidas', 'Partidas'], ['#/temporadas', 'temporadas', 'Temporadas'], ['#/fichas', 'fichas', 'Fichas'], ['#/torneos', 'torneos', 'Torneos'], [`#/perfil/${state.me.user.id}`, 'perfil', 'Mi perfil']];
   if (state.me.isAdmin) items.push(['#/admin', 'admin', 'Administración']);
   $('#nav').innerHTML = items.map(([href, icon, tip]) => {
     const on = route === icon || (icon === 'home' && route === '');
@@ -333,6 +334,136 @@ async function gamesView() {
     <h2 class="sec">📜 Últimas partidas</h2><div class="games">${rest.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div>`;
   if ($('#newg')) createGameForm($('#newg'), { addMe: true, onCreate: (b) => actMe('gameCreate', b) });
   bindReports($('#main'), games);
+}
+
+/** Reduce una foto a 1600 px como mucho (para que suba rápido). Los GIF se dejan igual. */
+async function shrinkImage(file) {
+  if (file.type === 'image/gif') return file;
+  const bmp = await createImageBitmap(file).catch(() => null);
+  if (!bmp) throw new Error('No se puede leer esa imagen.');
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  if (k === 1 && file.size < 1.5 * 1024 * 1024) return file;
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+  const webp = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.88));
+  return webp && webp.type === 'image/webp' ? webp : new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.88));
+}
+const blobToBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+
+// ------------------------------------------------------------ Tournament tracker
+
+const T_STATUS = { pendiente: ['⏳ Pendiente', ''], aprobado: ['✅ Aprobado', 'up'], rechazado: ['❌ Rechazado', 'down'] };
+
+/** Tarjeta de un resultado de torneo. */
+function tCard(t, { review = false } = {}) {
+  const [label, cls] = T_STATUS[t.status];
+  return `<div class="game tres">
+    ${t.image ? `<a class="tpic" href="/api/torneo-foto/${t.id}" target="_blank" rel="noopener"><img src="/api/torneo-foto/${t.id}" alt="Captura" loading="lazy"></a>` : ''}
+    <div class="tinfo">
+      <div class="gh"><span>#${t.id} · ${esc(t.type)} <b class="mult">×${t.mult.toFixed(1)}</b></span><span class="pill ${cls}">${label}</span></div>
+      <div class="tplace">Top ${fmt(t.placement)} <span class="tpts">+${fmt(t.points)} pts</span></div>
+      ${t.name ? `<div class="sub" style="margin:0">${esc(t.name)}</div>` : ''}
+      <div class="tplayers">${t.players.map((x) => `<span>${av(x)}${esc(x.name)}</span>`).join('')}</div>
+      ${t.reason ? `<div class="sub" style="margin:6px 0 0">Motivo: ${esc(t.reason)}</div>` : ''}
+      ${review ? `<div class="btns" style="margin-top:10px"><button class="btn main sm" data-tok="${t.id}">✅ Aprobar</button><button class="btn danger sm" data-tno="${t.id}">✖ Rechazar</button></div>` : ''}
+    </div></div>`;
+}
+
+async function tournamentsView() {
+  const d = await get('/api/tournaments');
+  const meId = state.me.user.id;
+  const mine = d.ranking.find((r) => r.id === meId);
+  const max = Math.max(...d.ranking.map((r) => r.points), 1);
+  const typeOptions = d.tiers.map((t) => `<optgroup label="×${t.mult.toFixed(1)}">${t.types.map((x) => `<option value="${x.id}">${esc(x.name)} (×${t.mult.toFixed(1)})</option>`).join('')}</optgroup>`).join('');
+  $('#main').innerHTML = `${header()}
+    <h1 class="title">🏁 Tournament tracker</h1>
+    <p class="sub">Sube tu puesto en torneos de Fortnite con una captura. Cuando el staff lo aprueba, suma puntos a este ranking. Los torneos importantes valen más.</p>
+    ${mine ? `<div class="chips-row"><span class="chip">🏁 <b>${fmt(mine.points)}</b> pts de torneo · #${mine.pos}</span><span class="chip">📋 ${mine.results} resultado(s)</span><span class="chip">⭐ Mejor: ${esc(mine.best.type)} top ${fmt(mine.best.placement)}</span></div>` : ''}
+    ${d.canReview && d.pending.length ? `<section class="card warnbox"><h2>🛡️ Pendientes de revisar (${d.pending.length})</h2><div class="games tgames">${d.pending.map((t) => tCard(t, { review: true })).join('')}</div></section>` : ''}
+    <div class="grid g-torneos">
+      <section class="card"><h2>📤 Subir resultado</h2>
+        <div class="form two">
+          <label class="f">Torneo<select class="in" id="tt">${typeOptions}</select></label>
+          <label class="f">Puesto<input class="in" type="number" min="1" max="${d.maxPlace}" id="tp" placeholder="Ej: 37"></label>
+        </div>
+        <label class="f" style="margin-top:12px">Nombre o fecha (opcional)<input class="in" id="tn" maxlength="80" placeholder="Ej: Cash Cup 18/12"></label>
+        <div style="margin-top:12px"><small class="sub" style="margin:0">Compañeros (dúos, tríos o squads)</small><div id="tms" style="margin-top:6px"></div><div class="picked" id="tmp" style="margin:10px 0 0"></div></div>
+        <div class="tdrop" id="tdrop" tabindex="0">📸 <b>Pega (Ctrl+V), arrastra o pulsa</b> para poner la captura del resultado<input type="file" accept="image/*" id="tfile" hidden></div>
+        <div class="tprev" id="tprev" hidden></div>
+        <p class="sub" id="tcalc" style="margin:12px 0"></p>
+        <button class="btn main" id="tsend">Enviar al staff</button>
+      </section>
+      <section class="card"><h2>⚡ Cómo se puntúa</h2>
+        <p class="sub" style="margin-top:0">Puntos = <b>puntos del puesto × multiplicador del torneo</b>. En dúos, tríos y squads cada uno se lleva los puntos.</p>
+        <table class="ttable"><thead><tr><th>Multiplicador</th><th>Torneos</th></tr></thead><tbody>${d.tiers.map((t) => `<tr><td>×${t.mult.toFixed(1)}</td><td>${t.types.map((x) => esc(x.name)).join(' · ')}</td></tr>`).join('')}</tbody></table>
+        <table class="ttable" style="margin-top:14px"><thead><tr><th>Puesto</th><th>Puntos base</th></tr></thead><tbody>${d.brackets.map((b) => `<tr><td>${esc(b.label)}</td><td>${b.points}</td></tr>`).join('')}</tbody></table>
+        <p class="sub" style="margin-bottom:0">A partir del puesto ${fmt(d.maxPlace)} no puntúa.</p>
+      </section>
+    </div>
+    <h2 class="sec">🏆 Ranking de torneos</h2>
+    ${d.ranking.length ? `${podium(d.ranking.map((r) => ({ ...r, wins: r.results, losses: 0 })))}<div class="rows">${d.ranking.slice(3).map((r) => row({ ...r, value: r.points }, max, '', meId)).join('')}</div>` : '<div class="empty">Todavía no hay resultados aprobados. ¡Sube el primero!</div>'}
+    ${d.mine.length ? `<h2 class="sec">📋 Tus resultados</h2><div class="games tgames">${d.mine.map((t) => tCard(t)).join('')}</div>` : ''}
+    <h2 class="sec">🕑 Últimos resultados</h2><div class="games tgames">${d.recent.map((t) => tCard(t)).join('') || '<div class="empty">Sin resultados todavía.</div>'}</div>`;
+
+  // Podio: en vez de «V · D» pone cuántos resultados lleva
+  $$('.podium .rec').forEach((el, k) => { const r = d.ranking[[1, 0, 2][k]]; if (r) el.textContent = `${r.results} resultado(s)`; });
+
+  // Formulario
+  const bracket = (p) => d.brackets.find((b) => p <= b.upTo);
+  const calc = () => {
+    const p = Number($('#tp').value);
+    const tier = d.tiers.find((t) => t.types.some((x) => x.id === $('#tt').value));
+    const b = p >= 1 ? bracket(p) : null;
+    $('#tcalc').innerHTML = !p ? 'Pon el puesto para ver cuántos puntos da.' : !b ? `❌ A partir del puesto ${fmt(d.maxPlace)} no puntúa.` : `Este resultado da <b>${b.points} × ${tier.mult.toFixed(1)} = ${fmt(Math.round(b.points * tier.mult))} puntos</b> (cuando lo apruebe el staff).`;
+  };
+  $('#tp').oninput = calc; $('#tt').onchange = calc; calc();
+  let mates = [];
+  const drawMates = () => {
+    $('#tmp').innerHTML = mates.map((m) => `<span data-id="${m.id}">${esc(m.name)} ✕</span>`).join('');
+    $$('#tmp span').forEach((sp) => { sp.onclick = () => { mates = mates.filter((x) => x.id !== sp.dataset.id); drawMates(); }; });
+  };
+  memberSearch($('#tms'), (m) => { if (m.id !== meId && !mates.some((x) => x.id === m.id) && mates.length < 3) mates.push(m); drawMates(); }, 'Añadir compañero…');
+  let pic = null;
+  const setPic = async (file) => {
+    if (!file || !file.type.startsWith('image/')) return toast('Eso no es una imagen.', true);
+    try {
+      const blob = await shrinkImage(file);
+      if (blob.size > 8 * 1024 * 1024) return toast('La captura pesa demasiado (máximo 8 MB).', true);
+      pic = { type: blob.type, data: await blobToBase64(blob) };
+      $('#tprev').hidden = false;
+      $('#tprev').innerHTML = `<img src="${URL.createObjectURL(blob)}" alt=""><button class="btn sm" id="tdel">Quitar</button>`;
+      $('#tdel').onclick = () => { pic = null; $('#tprev').hidden = true; $('#tprev').innerHTML = ''; };
+    } catch (e) { toast(e.message, true); }
+  };
+  const drop = $('#tdrop');
+  drop.onclick = () => $('#tfile').click();
+  $('#tfile').onchange = (e) => setPic(e.target.files[0]);
+  drop.ondragover = (e) => { e.preventDefault(); drop.classList.add('on'); };
+  drop.ondragleave = () => drop.classList.remove('on');
+  drop.ondrop = (e) => { e.preventDefault(); drop.classList.remove('on'); setPic(e.dataTransfer.files[0]); };
+  document.onpaste = (e) => {
+    if (location.hash !== '#/torneos') return;
+    const f = [...(e.clipboardData?.files ?? [])].find((x) => x.type.startsWith('image/'));
+    if (f) { e.preventDefault(); setPic(f); }
+  };
+  $('#tsend').onclick = () => {
+    const placement = Number($('#tp').value);
+    if (!placement) return toast('Pon el puesto en el que quedaste.', true);
+    if (!pic) return toast('Falta la captura del resultado.', true);
+    actMe('tournamentSubmit', { type: $('#tt').value, placement, name: $('#tn').value, teammates: mates.map((m) => m.id), image: pic })
+      .then(() => tournamentsView(), () => {});
+  };
+
+  // Revisar (staff)
+  $$('[data-tok]').forEach((b) => { b.onclick = () => actMe('tournamentReview', { id: Number(b.dataset.tok), approve: true }).then(() => tournamentsView(), () => {}); });
+  $$('[data-tno]').forEach((b) => {
+    b.onclick = () => {
+      const reason = prompt('Motivo del rechazo (le llega al jugador). Puedes dejarlo vacío.');
+      if (reason === null) return;
+      actMe('tournamentReview', { id: Number(b.dataset.tno), approve: false, reason }).then(() => tournamentsView(), () => {});
+    };
+  });
 }
 
 async function seasonsView() {
@@ -583,20 +714,9 @@ const ADMIN_TABS = {
     const MAX_PICS = 6;
     const MAX_TOTAL = 9 * 1024 * 1024;
     const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
-    const toBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+    const toBase64 = blobToBase64;
     // Fotos grandes: se reducen a 1600 px para que pesen poco. Los GIF se dejan tal cual (si no, perderían la animación).
-    const shrink = async (file) => {
-      if (file.type === 'image/gif') return file;
-      const bmp = await createImageBitmap(file).catch(() => null);
-      if (!bmp) throw new Error('No se puede leer esa imagen.');
-      const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
-      if (k === 1 && file.size < 1.5 * 1024 * 1024) return file;
-      const c = document.createElement('canvas');
-      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
-      const webp = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.88));
-      return webp && webp.type === 'image/webp' ? webp : new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.88));
-    };
+    const shrink = shrinkImage;
     const insertAtCursor = (ta, txt) => {
       const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
       const before = ta.value.slice(0, a), after = ta.value.slice(b);
@@ -762,6 +882,7 @@ async function route() {
     if (page === 'fichas') return await tableView('fichas');
     if (page === 'partidas') return await gamesView();
     if (page === 'temporadas') return await seasonsView();
+    if (page === 'torneos') return await tournamentsView();
     if (page === 'perfil') return await profileView(arg || state.me.user.id);
     if (page === 'admin' && state.me.isAdmin) return await adminView();
     location.hash = '#/';

@@ -6,7 +6,7 @@ const path = require('node:path');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-const EMPTY = () => ({ nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, chips: {}, seasons: {}, weekly: {}, meta: {} });
+const EMPTY = () => ({ nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, chips: {}, seasons: {}, weekly: {}, meta: {}, nextTournamentId: 1, tournaments: {} });
 let db = EMPTY();
 
 // Configuración por defecto de cada servidor (se cambia con /settings)
@@ -38,6 +38,8 @@ const DEFAULT_CONFIG = {
   betsEnabled: true, // apuestas con fichas en las partidas
   mvpBonus: 100, // puntos extra para el MVP de cada partida (0 = sin bonus)
   seasonsAuto: true, // cerrar la temporada sola cada mes
+  tournamentsChannel: null, // #🏁-torneos: resultados de torneos aprobados (lo crea el bot)
+  tournamentReviewChannel: null, // canal privado donde el staff aprueba los resultados de torneos
   prizes: ['5€', '3€', '2€'], // premio del 1º, 2º y 3º de la tabla (sale en la tabla de /leaderboard y del salón de la fama)
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
@@ -65,6 +67,21 @@ module.exports = {
     return db.games[id];
   },
   getGame: (id) => db.games[id] ?? null,
+
+  // --- Torneos de Fortnite (resultados que sube cada jugador y aprueba el staff)
+  createTournament(data) {
+    const id = db.nextTournamentId++;
+    db.tournaments[id] = { id, ...data };
+    save();
+    return db.tournaments[id];
+  },
+  getTournament: (id) => db.tournaments[id] ?? null,
+  updateTournament(id, changes) {
+    Object.assign(db.tournaments[id], changes);
+    save();
+    return db.tournaments[id];
+  },
+  tournaments: (guildId, filter = () => true) => Object.values(db.tournaments).filter((t) => t.guildId === guildId && filter(t)),
   /** Última partida abierta (sin resultado) de un servidor. */
   openGames: (guildId) => Object.values(db.games).filter((g) => g.guildId === guildId && g.status === 'abierta'),
   latestOpenGame: (guildId) =>
