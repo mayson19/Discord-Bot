@@ -110,7 +110,7 @@ function header(title) {
 function loginView(pub) {
   $('#side').hidden = true;
   $('#main').innerHTML = `<div class="login"><div class="box">
-    ${pub?.botAvatar ? `<img class="bot" src="${esc(pub.botAvatar)}" alt="">` : ''}
+    ${pub?.guildIcon || pub?.botAvatar ? `<img class="bot" src="${esc(pub.guildIcon || pub.botAvatar)}" alt="">` : ''}
     <h1>${esc(pub?.guild ?? 'Plebeyos')}</h1>
     <p>La tabla, las partidas, los MVP y las temporadas del servidor.<br>Inicia sesión con tu cuenta de Discord para entrar.</p>
     <a class="discord" href="/auth/login"><svg viewBox="0 0 24 24"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 -.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a13 13 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.8-3.6-13.7zM8 15.4c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.6 8 10.6s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg>Entrar con Discord</a>
@@ -120,7 +120,7 @@ function loginView(pub) {
 function notMemberView() {
   $('#side').hidden = true;
   $('#main').innerHTML = `<div class="login"><div class="box">
-    ${state.me.bot.avatar ? `<img class="bot" src="${esc(state.me.bot.avatar)}" alt="">` : ''}
+    ${state.me.guild?.icon || state.me.bot.avatar ? `<img class="bot" src="${esc(state.me.guild?.icon || state.me.bot.avatar)}" alt="">` : ''}
     <h1>No estás en ${esc(state.me.guild.name)}</h1>
     <p>Has entrado como <b>${esc(state.me.user.name)}</b>, pero esta cuenta no está en el servidor.<br>Entra en el servidor de Discord y vuelve a esta página.</p>
     <a class="btn" href="/auth/logout">Usar otra cuenta</a>
@@ -178,7 +178,7 @@ async function homeView() {
         <h1>${esc(m.guild.name)}</h1>
         <p>Partidas de 2s a 10s, apuestas con fichas, MVP de cada partida y de la semana, logros y una temporada nueva cada mes. Todo lo que pasa en el Discord, aquí.</p>
         <div class="stats"><span>🎮 <b>${fmt(lb.games)}</b> partidas</span><span>👥 <b>${fmt(lb.rows.length)}</b> jugadores</span>${lb.season.endsAt ? `<span>⏳ Acaba <b>${until(lb.season.endsAt)}</b></span>` : ''}</div>
-        ${m.bot.avatar ? `<img class="bot" src="${esc(m.bot.avatar)}" alt="">` : ''}
+        ${m.guild.icon || m.bot.avatar ? `<img class="bot" src="${esc(m.guild.icon || m.bot.avatar)}" alt="">` : ''}
       </section>
       <section class="card"><h2>🏆 Top de la temporada <a href="#/tabla">Ver tabla →</a></h2>${lb.rows.length ? podium(lb.rows) : '<div class="empty">Todavía no hay nadie en la tabla.</div>'}</section>
       <section><h2 style="font-size:19px;margin:6px 0 14px;display:flex;justify-content:space-between">Últimas partidas <a class="see" href="#/partidas">Ver todas</a></h2>

@@ -86,7 +86,7 @@ function createServer(client) {
       // --- Datos públicos para la pantalla de entrar (nombre y foto, nada más)
       if (p === '/api/public') {
         const guild = client.guilds.cache.get(guildId);
-        return send(res, 200, { guild: guild?.name ?? null, botAvatar: client.user?.displayAvatarURL({ size: 256, extension: 'png' }) ?? null });
+        return send(res, 200, { guild: guild?.name ?? null, guildIcon: guild?.iconURL({ size: 256, extension: 'png' }) ?? null, botAvatar: client.user?.displayAvatarURL({ size: 256, extension: 'png' }) ?? null });
       }
 
       // --- ¿Está esta persona en el servidor? Solo dice sí o no, y solo a las webs de SITE_ORIGINS.
@@ -96,7 +96,7 @@ function createServer(client) {
         const cors = SITES().includes(origin) ? { 'Access-Control-Allow-Origin': origin, Vary: 'Origin' } : {};
         if (req.method === 'OPTIONS') { res.writeHead(204, { ...cors, 'Access-Control-Allow-Methods': 'GET', 'Access-Control-Max-Age': '86400' }).end(); return; }
         const guild = client.guilds.cache.get(guildId);
-        const body = { member: guild ? await isMember(guild, asks[1]) : false, url: process.env.WEB_URL ?? null };
+        const body = { member: guild ? await isMember(guild, asks[1]) : false, url: process.env.WEB_URL ?? null, name: guild?.name ?? null, icon: guild?.iconURL({ size: 256, extension: 'png' }) ?? null };
         res.writeHead(200, { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'private, max-age=60', ...SECURITY, ...cors });
         res.end(JSON.stringify(body));
         return;
