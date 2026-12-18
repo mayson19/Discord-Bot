@@ -398,12 +398,14 @@ const ACTIONS = {
     const kept = Object.fromEntries(keep.map((k) => [k, c[k]]));
     const zones = { ...db.allZones() };
     const nextZoneId = db.getMeta('nextZoneId');
+    const board = db.getMeta(`hallBoard:${guild.id}`); // mensajes de la tabla del salón de la fama (para no repetirlos)
     try {
       db.importAll({ ...data, zones });
     } catch (e) {
       fail(400, e.message);
     }
     if (nextZoneId) db.setMeta('nextZoneId', nextZoneId);
+    if (board) db.setMeta(`hallBoard:${guild.id}`, board);
     db.setConfig(guild.id, kept);
     log(guild, { title: '♻️ Copia restaurada desde la web', user: member, type: 'danger' });
     return { ok: 'Copia restaurada.', warn: await syncTop3(guild) };

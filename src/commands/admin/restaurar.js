@@ -55,8 +55,10 @@ module.exports = {
     const { logChannel, backupChannel, settingsChannel, amongusChannel, callsChannel, gamesChannel, panels, hallChannel, welcomeChannel, weeklyRole, championRole } = db.getConfig(interaction.guildId);
     const zones = { ...db.allZones() };
     const nextZoneId = db.getMeta('nextZoneId');
+    const board = db.getMeta(`hallBoard:${interaction.guildId}`); // mensajes de la tabla del salón de la fama (para no repetirlos)
     db.importAll({ ...data, zones });
     db.setMeta('nextZoneId', nextZoneId);
+    if (board) db.setMeta(`hallBoard:${interaction.guildId}`, board);
     db.setConfig(interaction.guildId, { logChannel, backupChannel, settingsChannel, amongusChannel, callsChannel, gamesChannel, panels, hallChannel, welcomeChannel, weeklyRole, championRole });
     await syncTop3(interaction.guild);
     log(interaction.guild, { title: '♻️ Copia de seguridad restaurada', user: interaction.member, type: 'danger' });

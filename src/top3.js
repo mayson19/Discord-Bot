@@ -45,6 +45,8 @@ async function topMembers(guild, n) {
  * @returns null si todo fue bien, o un texto con el problema
  */
 async function syncTop3(guild, oldRoleId) {
+  // Cada vez que cambian los puntos se pasa por aquí: también se actualiza la imagen del salón de la fama
+  require('./hallBoard').scheduleBoard(guild);
   const { top3Role } = db.getConfig(guild.id);
   const previous = db.getTop3Holders(guild.id);
   const next = top3Role ? await topMembers(guild, 3) : [];

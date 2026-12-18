@@ -34,8 +34,9 @@ function leaderboardMessage(guild, page = 0) {
   const lines = [];
   if (page === 0) {
     // Podio destacado
+    const { prizes = [] } = db.getConfig(guild.id);
     ranking.slice(0, 3).forEach(([id, pts], i) => {
-      lines.push(`${MEDALS[i]} <@${id}>\n> **${fmt(pts)}** pts  ·  ${record(id)}`);
+      lines.push(`${MEDALS[i]} <@${id}>${prizes[i] ? `  💶 **${prizes[i]}**` : ''}\n> **${fmt(pts)}** pts  ·  ${record(id)}`);
     });
     if (ranking.length > 3) lines.push('');
   }

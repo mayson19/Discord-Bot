@@ -38,6 +38,7 @@ const DEFAULT_CONFIG = {
   betsEnabled: true, // apuestas con fichas en las partidas
   mvpBonus: 100, // puntos extra para el MVP de cada partida (0 = sin bonus)
   seasonsAuto: true, // cerrar la temporada sola cada mes
+  prizes: ['5€', '3€', '2€'], // premio del 1º, 2º y 3º de la tabla (sale en /leaderboard y en el salón de la fama)
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 for (const [k, v] of Object.entries(EMPTY())) db[k] ??= v;
