@@ -1,5 +1,5 @@
 // API del panel web. Todo pasa por aquí: lo que se ve (tabla, perfiles, partidas…) y lo que puede cambiar la corona.
-const { EmbedBuilder, ChannelType } = require('discord.js');
+const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
 const db = require('../db');
 const { isCrown, canOpenSettings, isJefe } = require('../permissions');
 const { setResult, voidGame } = require('../games');
@@ -408,17 +408,72 @@ const ACTIONS = {
     log(guild, { title: '♻️ Copia restaurada desde la web', user: member, type: 'danger' });
     return { ok: 'Copia restaurada.', warn: await syncTop3(guild) };
   },
-  async announce({ guild, member }, { channelId, title, text, color, ping }) {
+  async announce({ guild, member }, body) {
+    const { channelId, title, text, color, mention, roleId, image, thumb, author, fields, button, reactions } = body ?? {};
     const channel = guild.channels.cache.get(channelId);
     if (!channel || channel.type !== ChannelType.GuildText) fail(400, 'Elige un canal de texto.');
-    if (!String(text ?? '').trim() && !String(title ?? '').trim()) fail(400, 'Escribe algo.');
+    const str = (v, max) => String(v ?? '').trim().slice(0, max);
+    const t = str(title, 256);
+    const x = str(text, 4000);
+    if (!t && !x) fail(400, 'Escribe un título o un texto.');
+    const https = (v, what) => {
+      const u = str(v, 1000);
+      if (!u) return null;
+      let url;
+      try { url = new URL(u); } catch { fail(400, `${what}: el enlace no es válido.`); }
+      if (url.protocol !== 'https:') fail(400, `${what}: tiene que empezar por https://`);
+      return url.href;
+    };
     const embed = new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(color ?? '') ? parseInt(color.slice(1), 16) : 0xe8c66a).setTimestamp();
-    if (title) embed.setTitle(String(title).slice(0, 256));
-    if (text) embed.setDescription(String(text).slice(0, 4000));
+    if (t) embed.setTitle(t);
+    if (x) embed.setDescription(x);
+    const icon = guild.iconURL({ size: 256 }) ?? undefined;
+    if (author !== false) embed.setAuthor({ name: guild.name, iconURL: icon });
+    if (thumb && icon) embed.setThumbnail(icon);
+    const img = https(image, 'Imagen');
+    if (img) embed.setImage(img);
+    const list = (Array.isArray(fields) ? fields : []).slice(0, 6)
+      .map((f) => ({ name: str(f?.name, 256), value: str(f?.value, 1024), inline: f?.inline !== false }))
+      .filter((f) => f.name || f.value)
+      .map((f) => ({ name: f.name || '\u200b', value: f.value || '\u200b', inline: f.inline }));
+    if (list.length) embed.addFields(list);
     embed.setFooter({ text: `Publicado por ${member.displayName}` });
-    await channel.send({ content: ping ? '@everyone' : undefined, embeds: [embed], allowedMentions: { parse: ping ? ['everyone'] : [] } });
-    log(guild, { title: '📣 Anuncio publicado desde la web', text: `En <#${channel.id}>: ${title ?? ''}`, user: member });
-    return { ok: `Publicado en #${channel.name}.` };
+
+    const components = [];
+    const bLabel = str(button?.label, 80);
+    const bUrl = https(button?.url, 'Botón');
+    if (bLabel && !bUrl) fail(400, 'Botón: falta el enlace.');
+    if (bUrl) {
+      components.push(new ActionRowBuilder().addComponents(new ButtonBuilder().setStyle(ButtonStyle.Link).setLabel(bLabel || 'Abrir').setURL(bUrl)));
+    }
+
+    const emojis = (Array.isArray(reactions) ? reactions : []).map((e) => str(e, 16)).filter(Boolean).slice(0, 5);
+    if (emojis.some((e) => !/^(\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3)[\p{Extended_Pictographic}\p{Emoji_Modifier}\u200d\uFE0F\p{Regional_Indicator}]*$/u.test(e))) {
+      fail(400, 'Reacciones: pon solo emojis normales (por ejemplo ✅ ❌ 🔥).');
+    }
+
+    let content;
+    const allowedMentions = { parse: [] };
+    if (mention === 'everyone' || mention === 'here') {
+      content = `@${mention}`;
+      allowedMentions.parse = ['everyone'];
+    } else if (mention === 'role') {
+      const role = guild.roles.cache.get(String(roleId ?? ''));
+      if (!role || role.id === guild.id || role.managed) fail(400, 'Elige el rol al que avisar.');
+      content = `<@&${role.id}>`;
+      allowedMentions.roles = [role.id];
+    }
+
+    let msg;
+    try {
+      msg = await channel.send({ content, embeds: [embed], components, allowedMentions });
+    } catch (e) {
+      fail(400, `Discord no lo ha aceptado: ${e.message}`);
+    }
+    const failed = [];
+    for (const e of emojis) await msg.react(e).catch(() => failed.push(e));
+    log(guild, { title: '📣 Anuncio publicado desde la web', text: `En <#${channel.id}>: ${t || x.slice(0, 80)}`, user: member });
+    return { ok: `Publicado en #${channel.name}.`, warn: failed.length ? `No he podido poner estas reacciones: ${failed.join(' ')}` : undefined };
   },
   async zoneClose({ guild, member }, { zoneId }) {
     const z = db.getZone(zoneId);

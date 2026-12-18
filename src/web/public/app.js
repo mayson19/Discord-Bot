@@ -504,17 +504,112 @@ const ADMIN_TABS = {
   },
 
   anuncios(el, d) {
-    el.innerHTML = `<section class="card"><h2>📣 Publicar como el bot</h2><div class="form">
-      <label class="f">Canal<select class="in" id="ac">${opt(d.channels, d.config.gamesChannel)}</select></label>
-      <label class="f">Título<input class="in" id="at" maxlength="256" placeholder="Ej: ¡Torneo este sábado!"></label>
-      <label class="f">Texto<textarea class="in" id="ax" maxlength="4000" placeholder="Puedes usar **negrita** como en Discord"></textarea></label>
-      <div class="form two"><label class="f">Color<input class="in" type="color" id="acol" value="#e8c66a" style="height:46px"></label>
-      <label class="switch"><span><b>Mencionar a @everyone</b><small>Avisa a todo el servidor</small></span><input type="checkbox" id="ap"></label></div>
-      <div class="btns"><button class="btn main" id="as">Publicar</button></div></div></section>`;
+    const TEMPLATES = {
+      blanco: { label: '✏️ En blanco', color: '#e8c66a', title: '', text: '', fields: [], reactions: '', mention: 'none' },
+      aviso: { label: '📢 Aviso', color: '#4d8dff', title: '📢 Aviso', text: 'Escribe aquí lo que tengas que contar.', fields: [], reactions: '', mention: 'none' },
+      torneo: { label: '🏆 Torneo', color: '#f2b84b', title: '🏆 ¡TORNEO ESTE SÁBADO!', text: '**Apúntate** reaccionando con ✅ y prepárate para darlo todo.', fields: [['📅 Cuándo', 'Sábado a las 20:00'], ['👥 Formato', '4 contra 4'], ['🎁 Premio', '+2000 puntos y 5000 fichas']], reactions: '✅ ❌', mention: 'everyone', thumb: true },
+      evento: { label: '🎉 Evento', color: '#ff3d9a', title: '🎉 ¡Evento especial!', text: 'Esta noche hay **noche de partidas** en las llamadas. ¡No faltéis!', fields: [['🕘 Hora', '22:00'], ['📍 Dónde', 'Llamadas de Plebeyos']], reactions: '🔥 🎉', mention: 'here', thumb: true },
+      importante: { label: '⚠️ Importante', color: '#ff6b6b', title: '⚠️ IMPORTANTE', text: 'Leed esto, por favor.', fields: [], reactions: '👀', mention: 'everyone' },
+      sorteo: { label: '🎁 Sorteo', color: '#8b7bff', title: '🎁 ¡SORTEO!', text: 'Reacciona con 🎉 para participar. El ganador se anuncia el domingo.', fields: [['🎁 Premio', '10.000 fichas'], ['⏰ Termina', 'Domingo']], reactions: '🎉', mention: 'everyone', thumb: true },
+      votacion: { label: '🗳️ Votación', color: '#4ade80', title: '🗳️ Votación', text: '¿Qué preferís?\n\n1️⃣ Opción uno\n2️⃣ Opción dos', fields: [], reactions: '1️⃣ 2️⃣', mention: 'none' },
+    };
+    const COLORS = ['#e8c66a', '#f2b84b', '#e8775f', '#ff6b6b', '#ff3d9a', '#8b7bff', '#4d8dff', '#4ade80', '#ffffff'];
+    const g = state.me.guild;
+    el.innerHTML = `<section class="card"><h2>📣 Publicar como el bot</h2>
+      <p class="muted">Elige una plantilla, cámbiala a tu gusto y mira a la derecha cómo quedará en Discord.</p>
+      <div class="tpls">${Object.entries(TEMPLATES).map(([k, t]) => `<button class="btn sm" data-tpl="${k}">${esc(t.label)}</button>`).join('')}</div>
+      <div class="ann">
+        <div class="form">
+          <label class="f">Canal<select class="in" id="ac">${opt(d.channels, d.config.gamesChannel)}</select></label>
+          <label class="f">Título<input class="in" id="at" maxlength="256" placeholder="Ej: 🏆 ¡Torneo este sábado!"></label>
+          <label class="f">Texto<textarea class="in" id="ax" maxlength="4000" rows="5" placeholder="**negrita**, *cursiva*, __subrayado__, ~~tachado~~"></textarea></label>
+          <div class="f"><span>Color</span><div class="swatches">${COLORS.map((c) => `<button type="button" class="sw" data-col="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}<input class="in" type="color" id="acol" value="#e8c66a" aria-label="Otro color"></div></div>
+          <div class="f"><span>Datos destacados <small>Salen en cajitas, como «📅 Cuándo: sábado»</small></span><div id="afl"></div><button type="button" class="btn sm" id="afadd">+ Añadir dato</button></div>
+          <label class="f">Imagen grande <small>Enlace https de una imagen o GIF (opcional)</small><input class="in" id="aimg" placeholder="https://…/imagen.png"></label>
+          <div class="form two">
+            <label class="f">Botón: texto<input class="in" id="abl" maxlength="80" placeholder="Ej: Ver la tabla"></label>
+            <label class="f">Botón: enlace<input class="in" id="abu" placeholder="https://bot.droppilotcalc.com"></label>
+          </div>
+          <label class="f">Reacciones automáticas <small>Hasta 5 emojis separados por espacios, el bot las pone solo</small><input class="in" id="arx" placeholder="✅ ❌"></label>
+          <div class="form two">
+            <label class="f">Avisar a<select class="in" id="amen"><option value="none">Nadie</option><option value="here">@here (los conectados)</option><option value="everyone">@everyone (todos)</option><option value="role">Un rol…</option></select></label>
+            <label class="f" id="arolew" hidden>Rol<select class="in" id="arole">${opt(d.roles, null)}</select></label>
+          </div>
+          <div class="form two">
+            <label class="switch"><span><b>Logo del servidor</b><small>Arriba a la derecha</small></span><input type="checkbox" id="athumb"></label>
+            <label class="switch"><span><b>Nombre del servidor</b><small>Encima del título</small></span><input type="checkbox" id="aauth" checked></label>
+          </div>
+          <div class="btns"><button class="btn main" id="as">📣 Publicar</button></div>
+        </div>
+        <div class="dc-wrap"><div class="dc-label">Vista previa</div><div class="dc" id="aprev"></div></div>
+      </div></section>`;
+
+    const dcmd = (s) => esc(s)
+      .replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/__([^_]+)__/g, '<u>$1</u>')
+      .replace(/\*([^*]+)\*/g, '<i>$1</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>')
+      .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
+    let color = '#e8c66a';
+    const fieldRow = (n = '', v = '') => {
+      const row = document.createElement('div');
+      row.className = 'frow';
+      row.innerHTML = `<input class="in" maxlength="256" placeholder="📅 Cuándo" value="${esc(n)}"><input class="in" maxlength="1024" placeholder="Sábado a las 20:00" value="${esc(v)}"><button type="button" class="btn sm" aria-label="Quitar">✕</button>`;
+      row.querySelector('button').onclick = () => { row.remove(); draw(); };
+      $$('input', row).forEach((i) => { i.oninput = draw; });
+      $('#afl', el).append(row);
+    };
+    const fields = () => $$('#afl .frow', el).map((r) => { const [a, b] = $$('input', r); return { name: a.value, value: b.value }; }).filter((f) => f.name.trim() || f.value.trim());
+    const reacts = () => $('#arx', el).value.split(/\s+/).filter(Boolean).slice(0, 5);
+    const body = () => ({
+      channelId: $('#ac', el).value, title: $('#at', el).value, text: $('#ax', el).value, color,
+      mention: $('#amen', el).value, roleId: $('#arole', el).value, image: $('#aimg', el).value.trim(),
+      thumb: $('#athumb', el).checked, author: $('#aauth', el).checked, fields: fields(),
+      button: { label: $('#abl', el).value, url: $('#abu', el).value.trim() }, reactions: reacts(),
+    });
+    const draw = () => {
+      const b = body();
+      $('#arolew', el).hidden = b.mention !== 'role';
+      $$('.sw', el).forEach((s) => s.classList.toggle('on', s.dataset.col === color));
+      const role = d.roles.find((r) => r.id === b.roleId);
+      const ping = b.mention === 'everyone' ? '@everyone' : b.mention === 'here' ? '@here' : b.mention === 'role' && role ? `@${role.name}` : '';
+      const img = /^https:\/\//.test(b.image) ? `<img class="dc-img" src="${esc(b.image)}" alt="" onerror="this.style.display='none'">` : '';
+      $('#aprev', el).innerHTML = `
+        <div class="dc-msg">${g.icon || state.me.bot.avatar ? `<img class="dc-av" src="${esc(state.me.bot.avatar || g.icon)}" alt="">` : '<span class="dc-av"></span>'}
+        <div class="dc-body"><div class="dc-head"><b>${esc(state.me.bot.name || 'Bot')}</b><span class="dc-tag">APP</span><small>hoy a las ${new Date().toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}</small></div>
+        ${ping ? `<div class="dc-ping"><span>${esc(ping)}</span></div>` : ''}
+        <div class="dc-embed" style="border-color:${esc(color)}"><div class="dc-main">
+          ${b.author ? `<div class="dc-author">${g.icon ? `<img src="${esc(g.icon)}" alt="">` : ''}${esc(g.name)}</div>` : ''}
+          ${b.title ? `<div class="dc-title">${dcmd(b.title)}</div>` : ''}
+          ${b.text ? `<div class="dc-desc">${dcmd(b.text)}</div>` : ''}
+          ${b.fields.length ? `<div class="dc-fields">${b.fields.map((f) => `<div><b>${dcmd(f.name)}</b><span>${dcmd(f.value)}</span></div>`).join('')}</div>` : ''}
+          ${img}
+          <div class="dc-foot">Publicado por ${esc(state.me.user.name)} · hoy</div></div>
+          ${b.thumb && g.icon ? `<img class="dc-thumb" src="${esc(g.icon)}" alt="">` : ''}</div>
+        ${b.button.url || b.button.label ? `<div class="dc-btns"><span class="dc-btn">${esc(b.button.label || 'Abrir')} ↗</span></div>` : ''}
+        ${b.reactions.length ? `<div class="dc-reacts">${b.reactions.map((r) => `<span>${esc(r)} <b>1</b></span>`).join('')}</div>` : ''}
+        </div></div>`;
+    };
+    const apply = (k) => {
+      const t = TEMPLATES[k];
+      color = t.color; $('#acol', el).value = t.color;
+      $('#at', el).value = t.title; $('#ax', el).value = t.text;
+      $('#afl', el).innerHTML = ''; t.fields.forEach(([n, v]) => fieldRow(n, v));
+      $('#arx', el).value = t.reactions; $('#amen', el).value = t.mention; $('#athumb', el).checked = !!t.thumb;
+      $$('[data-tpl]', el).forEach((b) => b.classList.toggle('on', b.dataset.tpl === k));
+      draw();
+    };
+    $$('[data-tpl]', el).forEach((b) => { b.onclick = () => apply(b.dataset.tpl); });
+    $$('.sw', el).forEach((s) => { s.onclick = () => { color = s.dataset.col; $('#acol', el).value = color; draw(); }; });
+    $('#acol', el).oninput = (e) => { color = e.target.value; draw(); };
+    $('#afadd', el).onclick = () => { if ($$('#afl .frow', el).length < 6) fieldRow(); };
+    $$('input, textarea, select', el).forEach((i) => { i.addEventListener('input', draw); i.addEventListener('change', draw); });
+    apply('blanco');
+
     $('#as', el).onclick = async () => {
-      const body = { channelId: $('#ac', el).value, title: $('#at', el).value, text: $('#ax', el).value, color: $('#acol', el).value, ping: $('#ap', el).checked };
-      if (body.ping && !(await confirmBox('¿Mencionar a todos?', 'Se avisará a **todo el servidor**.', 'Publicar', false))) return;
-      act('announce', body).then(() => { $('#at', el).value = ''; $('#ax', el).value = ''; }, () => {});
+      const b = body();
+      if (b.mention === 'everyone' || b.mention === 'here') {
+        if (!(await confirmBox('¿Avisar a todos?', `Se mencionará a **@${b.mention}**.`, 'Publicar', false))) return;
+      }
+      act('announce', b).then(() => apply('blanco'), () => {});
     };
   },
 
