@@ -25,7 +25,7 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
 function serveFile(res, dir, rel) {
   const file = path.join(dir, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
   if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
-  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'public, max-age=300', ...SECURITY });
+  res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', ...SECURITY });
   fs.createReadStream(file).pipe(res);
   return true;
 }
