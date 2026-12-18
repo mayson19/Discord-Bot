@@ -128,6 +128,8 @@ async function gameView(guild, g) {
     mvp: g.mvp ?? [], bets: bets.totals(g),
     voted: [0, 1].map((t) => Boolean(g.reports?.[t])),
     waiting: waitingReady(g), ready: Array.isArray(g.ready) ? g.ready : [], teamsReady: teamsReady(g), creatorId: g.creatorId,
+    teamSkill: g.teamSkill ?? null,
+    unlisted: g.mode === 'equilibrado' && g.status === 'abierta' ? (g.unlisted ?? []).map((id) => names[id]?.name ?? 'alguien') : [],
     dispute: g.status === 'abierta' && g.dispute ? [0, 1].map((t) => (g.reports?.[t] ? { by: names[g.reports[t].by]?.name ?? null, r1: g.reports[t].r1, r2: g.reports[t].r2 } : null)) : null,
   };
 }

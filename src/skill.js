@@ -17,7 +17,7 @@ const SEED = [
   { names: ['veli'], value: 15 },
   { names: ['soby'], value: 5 },
 ];
-const SEED_VERSION = 2; // al cambiar SEED se sube, y la lista se vuelve a rellenar una vez
+const SEED_VERSION = 3; // al cambiar SEED se sube, y la lista se vuelve a rellenar una vez
 
 /** { tiers: [[ids]], values: [número por nivel] } */
 function skillList(guildId) {
@@ -60,15 +60,45 @@ function cleanTiers(raw, rawValues) {
   return { tiers, values };
 }
 
-/** Busca a un miembro por nombre: primero nombre exacto, luego que empiece igual, luego que lo contenga. */
+// Letras «pequeñas mayúsculas» que no se arreglan con normalize
+const SMALL_CAPS = { ᴀ: 'a', ʙ: 'b', ᴄ: 'c', ᴅ: 'd', ᴇ: 'e', ꜰ: 'f', ɢ: 'g', ʜ: 'h', ɪ: 'i', ᴊ: 'j', ᴋ: 'k', ʟ: 'l', ᴍ: 'm', ɴ: 'n', ᴏ: 'o', ᴘ: 'p', ʀ: 'r', ꜱ: 's', ᴛ: 't', ᴜ: 'u', ᴠ: 'v', ᴡ: 'w', ʏ: 'y', ᴢ: 'z' };
+
+/** Nombre «limpio»: letras raras a normales (𝐦𝐨𝐝𝐳𝐲𝐲! → modzy), sin símbolos y sin letras repetidas (Taufikk → taufik). */
+const clean = (s) => String(s ?? '').normalize('NFKC').toLowerCase()
+  .replace(/./gu, (ch) => SMALL_CAPS[ch] ?? ch)
+  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  .replace(/[^a-z0-9]/g, '')
+  .replace(/(.)\1+/g, '$1');
+
+/** Cuántas letras hay que cambiar para pasar de a a b. */
+function distance(a, b) {
+  const row = Array.from({ length: b.length + 1 }, (_, j) => j);
+  for (let i = 1; i <= a.length; i++) {
+    let prev = row[0];
+    row[0] = i;
+    for (let j = 1; j <= b.length; j++) {
+      const tmp = row[j];
+      row[j] = Math.min(row[j] + 1, row[j - 1] + 1, prev + (a[i - 1] === b[j - 1] ? 0 : 1));
+      prev = tmp;
+    }
+  }
+  return row[b.length];
+}
+
+/**
+ * Busca a un miembro por nombre (apodo, nombre global o usuario), con los nombres «limpios»:
+ * igual, luego que empiece igual, luego que lo contenga, y en nombres largos, con una letra cambiada (Sxnchezz → sanchez).
+ */
 async function findByName(guild, name) {
   const res = await guild.members.search({ query: name, limit: 10 }).catch(() => null);
   const pool = new Map([...(res?.values() ?? []), ...guild.members.cache.values()].map((m) => [m.id, m]));
-  const names = (m) => [m.displayName, m.nickname, m.user.username, m.user.globalName].filter(Boolean).map((s) => s.toLowerCase());
+  const target = clean(name);
+  const names = (m) => [m.displayName, m.nickname, m.user.username, m.user.globalName].filter(Boolean).map(clean).filter(Boolean);
   const people = [...pool.values()].filter((m) => !m.user.bot);
-  return people.find((m) => names(m).includes(name))
-    ?? people.find((m) => names(m).some((s) => s.startsWith(name)))
-    ?? people.find((m) => names(m).some((s) => s.includes(name)))
+  return people.find((m) => names(m).includes(target))
+    ?? people.find((m) => names(m).some((s) => s.startsWith(target)))
+    ?? people.find((m) => names(m).some((s) => s.includes(target)))
+    ?? (target.length >= 5 ? people.find((m) => names(m).some((s) => distance(s, target) <= 1 || distance(s.slice(0, target.length), target) <= 1)) : null)
     ?? null;
 }
 
@@ -76,6 +106,8 @@ async function findByName(guild, name) {
 async function seedSkill(guild) {
   const c = db.getConfig(guild.id);
   if ((c.skillSeedVersion ?? (c.skillSeeded ? 1 : 0)) >= SEED_VERSION) return null;
+  // Con el permiso de miembros, se cargan todos para poder buscar por cualquier nombre
+  if (guild.client?.membersIntent) await guild.members.fetch().catch(() => null);
   const used = new Set();
   const missing = [];
   const tiers = [];
@@ -92,4 +124,4 @@ async function seedSkill(guild) {
   return missing;
 }
 
-module.exports = { SEED, SEED_VERSION, skillList, skillOf, teamSkill, unlisted, cleanTiers, seedSkill };
+module.exports = { clean, findByName, SEED, SEED_VERSION, skillList, skillOf, teamSkill, unlisted, cleanTiers, seedSkill };

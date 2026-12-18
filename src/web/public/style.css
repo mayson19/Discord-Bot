@@ -498,3 +498,5 @@ body.captura .row { pointer-events: none; }
 .tier .btn[disabled] { opacity: .35; pointer-events: none; }
 .tier .tv { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, #bbb); flex: none; }
 .tier .tv .in { width: 84px; padding: 6px 8px; }
+.game .lvl { display: flex; justify-content: space-between; font-size: 12px; opacity: .75; margin-top: 8px; font-style: italic; }
+.game .lvlwarn { margin-top: 10px; font-size: 12.5px; background: rgba(242,184,75,.16); border: 1px solid rgba(242,184,75,.45); border-radius: 10px; padding: 8px 10px; }

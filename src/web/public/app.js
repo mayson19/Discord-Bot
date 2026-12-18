@@ -167,7 +167,7 @@ function gameCard(g) {
   const p = (x) => `<div class="p">${av(x)}<span class="${w >= 0 && g.teams[w].includes(x) ? 'win' : ''}">${esc(x.name)}</span>${x.change != null && g.status === 'terminada' ? `<span class="ch">${signed(x.change)}</span>` : ''}${g.mvp.includes(x.id) ? ' ⭐' : ''}</div>`;
   const label = { abierta: '🟢 En juego', terminada: '✅ Terminada', anulada: '🚫 Anulada', cancelada: '✖ Cancelada' }[g.status];
   return `<div class="game"><div class="gh"><span>#${g.id} · ${g.format}s${g.mode === 'equilibrado' ? ' · ⚖️' : ''}</span><span>${label} · ${ago(g.finishedAt ?? g.createdAt)}</span></div>
-    <div class="teams"><div class="t">${g.teams[0].map(p).join('')}</div><div class="score">${g.result ? `${g.result[0]} - ${g.result[1]}` : 'vs'}</div><div class="t">${g.teams[1].map(p).join('')}</div></div>${voteBox(g)}</div>`;
+    <div class="teams"><div class="t">${g.teams[0].map(p).join('')}</div><div class="score">${g.result ? `${g.result[0]} - ${g.result[1]}` : 'vs'}</div><div class="t">${g.teams[1].map(p).join('')}</div></div>${g.teamSkill && g.status === 'abierta' ? `<div class="lvl"><span>Nivel ${g.teamSkill[0]}</span><span>Nivel ${g.teamSkill[1]}</span></div>` : ''}${g.unlisted?.length ? `<div class="lvlwarn">⚠️ Sin nivel (cuentan 0): <b>${g.unlisted.map(esc).join(', ')}</b>. Añádelos en Admin → ⚖️ Niveles.</div>` : ''}${voteBox(g)}</div>`;
 }
 
 /** Votación del resultado: uno de cada equipo tiene que poner lo mismo. */
