@@ -14,7 +14,7 @@ const SECURITY = {
   'X-Content-Type-Options': 'nosniff',
   'Referrer-Policy': 'same-origin',
   'X-Frame-Options': 'DENY',
-  'Content-Security-Policy': "default-src 'self'; img-src 'self' https://cdn.discordapp.com data:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'",
+  'Content-Security-Policy': "default-src 'self'; img-src 'self' https: data: blob:; style-src 'self' 'unsafe-inline'; script-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; form-action 'self'",
 };
 
 function send(res, status, body, type = 'application/json; charset=utf-8') {
@@ -22,10 +22,17 @@ function send(res, status, body, type = 'application/json; charset=utf-8') {
   res.end(type.startsWith('application/json') ? JSON.stringify(body) : body);
 }
 
+const VERSION = Date.now().toString(36);
+
 function serveFile(res, dir, rel) {
   const file = path.join(dir, path.normalize(rel).replace(/^(\.\.[/\\])+/, ''));
   if (!file.startsWith(dir) || !fs.existsSync(file) || fs.statSync(file).isDirectory()) return false;
   res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)] ?? 'application/octet-stream', 'Cache-Control': 'no-cache', ...SECURITY });
+  if (path.basename(file) === 'index.html') {
+    // Cada vez que el bot arranca (tras actualizar), app.js y style.css llevan un número nuevo: el navegador no usa copias viejas
+    res.end(fs.readFileSync(file, 'utf8').replace(/(\/(?:app\.js|style\.css))"/g, `$1?v=${VERSION}"`));
+    return true;
+  }
   fs.createReadStream(file).pipe(res);
   return true;
 }
