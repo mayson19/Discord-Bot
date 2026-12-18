@@ -380,19 +380,22 @@ async function tournamentsView() {
     <h1 class="title">🏁 Tournament tracker</h1>
     <p class="sub">Sube tu puesto en torneos de Fortnite con una captura. Cuando el staff lo aprueba, suma puntos a este ranking. Los torneos importantes valen más.</p>
     ${mine ? `<div class="chips-row"><span class="chip">🏁 <b>${fmt(mine.points)}</b> pts de torneo · #${mine.pos}</span><span class="chip">📋 ${mine.results} resultado(s)</span><span class="chip">⭐ Mejor: ${esc(mine.best.type)} top ${fmt(mine.best.placement)}</span></div>` : ''}
-    ${d.canReview && d.pending.length ? `<section class="card warnbox"><h2>🛡️ Pendientes de revisar (${d.pending.length})</h2><div class="games tgames">${d.pending.map((t) => tCard(t, { review: true })).join('')}</div></section>` : ''}
-    <div class="grid g-torneos">
-      <section class="card"><h2>📤 Subir resultado</h2>
+    <h2 class="sec" style="margin-top:0">🏆 Ranking de torneos</h2>
+    ${d.ranking.length ? `${podium(d.ranking.map((r) => ({ ...r, wins: r.results, losses: 0 })))}<div class="rows">${d.ranking.slice(3).map((r) => row({ ...r, value: r.points }, max, '', meId)).join('')}</div>` : '<div class="empty">Todavía no hay resultados aprobados. ¡Sube el primero!</div>'}
+    ${d.canReview && d.pending.length ? `<section class="card warnbox" style="margin-top:26px"><h2>🛡️ Pendientes de revisar (${d.pending.length})</h2><div class="games tgames">${d.pending.map((t) => tCard(t, { review: true })).join('')}</div></section>` : ''}
+    <div class="grid g-torneos" style="margin-top:26px">
+      <section class="card"><h2>📤 ${d.canReview ? 'Añadir resultado' : 'Subir resultado'}</h2>
+        ${d.canReview ? '<p class="sub" style="margin-top:0">Eres staff: puedes ponerlo para cualquier jugador, <b>sin captura</b>, y queda aprobado directamente.</p>' : ''}
         <div class="form two">
           <label class="f">Torneo<select class="in" id="tt">${typeOptions}</select></label>
           <label class="f">Puesto<input class="in" type="number" min="1" max="${d.maxPlace}" id="tp" placeholder="Ej: 37"></label>
         </div>
         <label class="f" style="margin-top:12px">Nombre o fecha (opcional)<input class="in" id="tn" maxlength="80" placeholder="Ej: Cash Cup 18/12"></label>
-        <div style="margin-top:12px"><small class="sub" style="margin:0">Compañeros (dúos, tríos o squads)</small><div id="tms" style="margin-top:6px"></div><div class="picked" id="tmp" style="margin:10px 0 0"></div></div>
-        <div class="tdrop" id="tdrop" tabindex="0">📸 <b>Pega (Ctrl+V), arrastra o pulsa</b> para poner la captura del resultado<input type="file" accept="image/*" id="tfile" hidden></div>
+        <div style="margin-top:12px"><small class="sub" style="margin:0">${d.canReview ? 'Jugadores (hasta 4)' : 'Compañeros (dúos, tríos o squads)'}</small><div id="tms" style="margin-top:6px"></div><div class="picked" id="tmp" style="margin:10px 0 0"></div></div>
+        <div class="tdrop" id="tdrop" tabindex="0">📸 <b>Pega (Ctrl+V), arrastra o pulsa</b> para poner la captura del resultado${d.canReview ? ' <i>(opcional)</i>' : ''}<input type="file" accept="image/*" id="tfile" hidden></div>
         <div class="tprev" id="tprev" hidden></div>
         <p class="sub" id="tcalc" style="margin:12px 0"></p>
-        <button class="btn main" id="tsend">Enviar al staff</button>
+        <button class="btn main" id="tsend">${d.canReview ? 'Añadir y aprobar' : 'Enviar al staff'}</button>
       </section>
       <section class="card"><h2>⚡ Cómo se puntúa</h2>
         <p class="sub" style="margin-top:0">Puntos = <b>puntos del puesto × multiplicador del torneo</b>. En dúos, tríos y squads cada uno se lleva los puntos.</p>
@@ -401,8 +404,6 @@ async function tournamentsView() {
         <p class="sub" style="margin-bottom:0">A partir del puesto ${fmt(d.maxPlace)} no puntúa.</p>
       </section>
     </div>
-    <h2 class="sec">🏆 Ranking de torneos</h2>
-    ${d.ranking.length ? `${podium(d.ranking.map((r) => ({ ...r, wins: r.results, losses: 0 })))}<div class="rows">${d.ranking.slice(3).map((r) => row({ ...r, value: r.points }, max, '', meId)).join('')}</div>` : '<div class="empty">Todavía no hay resultados aprobados. ¡Sube el primero!</div>'}
     ${d.mine.length ? `<h2 class="sec">📋 Tus resultados</h2><div class="games tgames">${d.mine.map((t) => tCard(t)).join('')}</div>` : ''}
     <h2 class="sec">🕑 Últimos resultados</h2><div class="games tgames">${d.recent.map((t) => tCard(t)).join('') || '<div class="empty">Sin resultados todavía.</div>'}</div>`;
 
@@ -415,15 +416,18 @@ async function tournamentsView() {
     const p = Number($('#tp').value);
     const tier = d.tiers.find((t) => t.types.some((x) => x.id === $('#tt').value));
     const b = p >= 1 ? bracket(p) : null;
-    $('#tcalc').innerHTML = !p ? 'Pon el puesto para ver cuántos puntos da.' : !b ? `❌ A partir del puesto ${fmt(d.maxPlace)} no puntúa.` : `Este resultado da <b>${fmt(b.points)} × ${tier.mult.toFixed(1)} = ${fmt(Math.round(b.points * tier.mult))} puntos</b> (cuando lo apruebe el staff).`;
+    $('#tcalc').innerHTML = !p ? 'Pon el puesto para ver cuántos puntos da.' : !b ? `❌ A partir del puesto ${fmt(d.maxPlace)} no puntúa.` : `Este resultado da <b>${fmt(b.points)} × ${tier.mult.toFixed(1)} = ${fmt(Math.round(b.points * tier.mult))} puntos</b>${d.canReview ? '' : ' (cuando lo apruebe el staff)'}.`;
   };
   $('#tp').oninput = calc; $('#tt').onchange = calc; calc();
-  let mates = [];
+  // Staff: lista de jugadores (empieza con él, se puede quitar). Resto: sus compañeros.
+  let mates = d.canReview ? [{ id: meId, name: state.me.member.name }] : [];
+  const limit = d.canReview ? 4 : 3;
   const drawMates = () => {
-    $('#tmp').innerHTML = mates.map((m) => `<span data-id="${m.id}">${esc(m.name)} ✕</span>`).join('');
+    $('#tmp').innerHTML = mates.map((m) => `<span data-id="${m.id}">${esc(m.name)}${m.id === meId ? ' (tú)' : ''} ✕</span>`).join('');
     $$('#tmp span').forEach((sp) => { sp.onclick = () => { mates = mates.filter((x) => x.id !== sp.dataset.id); drawMates(); }; });
   };
-  memberSearch($('#tms'), (m) => { if (m.id !== meId && !mates.some((x) => x.id === m.id) && mates.length < 3) mates.push(m); drawMates(); }, 'Añadir compañero…');
+  drawMates();
+  memberSearch($('#tms'), (m) => { if ((d.canReview || m.id !== meId) && !mates.some((x) => x.id === m.id) && mates.length < limit) mates.push(m); drawMates(); }, d.canReview ? 'Añadir jugador…' : 'Añadir compañero…');
   let pic = null;
   const setPic = async (file) => {
     if (!file || !file.type.startsWith('image/')) return toast('Eso no es una imagen.', true);
@@ -450,8 +454,10 @@ async function tournamentsView() {
   $('#tsend').onclick = () => {
     const placement = Number($('#tp').value);
     if (!placement) return toast('Pon el puesto en el que quedaste.', true);
-    if (!pic) return toast('Falta la captura del resultado.', true);
-    actMe('tournamentSubmit', { type: $('#tt').value, placement, name: $('#tn').value, teammates: mates.map((m) => m.id), image: pic })
+    if (!pic && !d.canReview) return toast('Falta la captura del resultado.', true);
+    if (d.canReview && !mates.length) return toast('Elige al menos un jugador.', true);
+    const who = d.canReview ? { players: mates.map((m) => m.id) } : { teammates: mates.map((m) => m.id) };
+    actMe('tournamentSubmit', { type: $('#tt').value, placement, name: $('#tn').value, ...who, ...(pic ? { image: pic } : {}) })
       .then(() => tournamentsView(), () => {});
   };
 

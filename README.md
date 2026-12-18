@@ -89,8 +89,9 @@ El bot crea el canal **#🏆-salón-de-la-fama** (todos lo ven, solo escribe el 
 - Cada jugador sube su puesto con `/torneo subir` (tipo de torneo, puesto, captura y, si es en equipo, hasta 3 compañeros) o desde la web, en **Torneos**.
 - El resultado llega a **#🏁-revisar-torneos** (solo staff) con la captura y los botones **Aprobar / Rechazar**. Al aprobarlo se publica en **#🏁-torneos** y a los jugadores les llega un MD; si se rechaza, le llega el motivo.
 - Puntos = **puntos del puesto × multiplicador del torneo**. En equipo, cada uno se lleva los puntos. Es un ranking aparte de la tabla de partidas.
-  - Multiplicador: ×0.8 Shop / Ranked / OG Cups · ×1.0 Cash, Victory, Div Cups, Solo Series Quals, PS Cup, RES Opens/PI/Heats · ×1.2 Div Cup Finals, RES Qual Finals, FNCS Heats, Solo Series Final · ×1.4 FNCS Major Finals, RES Champs, Summit UB/LB · ×1.6 Summit Final, Global Champs.
+  - Multiplicador: ×0.4 Shop / Ranked / OG Cups · ×1.0 Cash, Victory, Div Cups, Solo Series Quals, PS Cup, RES Opens/PI/Heats · ×1.2 Div Cup Finals, RES Qual Finals, FNCS Heats, Solo Series Final · ×1.4 FNCS Major Finals, RES Champs, Summit UB/LB · ×1.6 Summit Final, Global Champs.
   - Puesto: Top 1 = 10.000 · Top 3 = 7.500 · Top 10 = 5.000 · Top 25 = 3.000 · Top 50 = 2.000 · Top 100 = 1.000 · Top 250 = 600 · Top 500 = 400 · Top 1000 = 250 · Top 2500 = 120 · Top 5000 = 50. Más allá del 5000 no puntúa.
+- El **staff** puede añadir resultados **sin captura** y para cualquier jugador (en `/torneo subir` con la opción `jugador`, o en la web): quedan aprobados directamente.
 - No se puede subir dos veces el mismo resultado, y cada jugador puede tener como mucho 5 pendientes. Las capturas se guardan en `data/torneos/`.
 
 ### Bienvenidas

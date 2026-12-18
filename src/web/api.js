@@ -295,12 +295,16 @@ const MEMBER_ACTIONS = {
   },
 
   /** Subir un resultado de torneo (queda pendiente hasta que lo apruebe el staff). */
-  async tournamentSubmit({ guild, member }, { type, placement, name, teammates, image }) {
+  async tournamentSubmit({ guild, member }, { type, placement, name, teammates, players, image }) {
+    const staff = canOpenSettings(member, guild.id);
     const mates = ids(teammates ?? []).filter((id) => id !== member.id);
-    if (!image || typeof image.data !== 'string') fail(400, 'Falta la captura del resultado.');
-    const buf = Buffer.from(image.data, 'base64');
+    const forPlayers = staff && Array.isArray(players) ? ids(players) : null;
+    if (staff && forPlayers && !forPlayers.length) fail(400, 'Elige al menos un jugador.');
+    if (!staff && (!image || typeof image.data !== 'string')) fail(400, 'Falta la captura del resultado.');
+    const buf = image && typeof image.data === 'string' ? Buffer.from(image.data, 'base64') : null;
     try {
-      const t = await tt.submit(guild, { by: member.id, teammates: mates, type, placement: Number(placement), name, image: buf });
+      const t = await tt.submit(guild, { by: member.id, teammates: mates, players: forPlayers, type, placement: Number(placement), name, image: buf, staff: staff ? member : null });
+      if (staff) return { ok: `Resultado #${t.id} añadido y aprobado: +${fmt(t.points)}.` };
       log(guild, { title: `🏁 Resultado de torneo subido · #${t.id}`, text: `${tt.TYPES[t.type].name} · Top ${fmt(t.placement)} · ${t.players.map((p) => `<@${p}>`).join(' ')} · +${fmt(t.points)} si se aprueba`, user: member });
       return { ok: `Resultado #${t.id} enviado: +${fmt(t.points)} puntos cuando lo apruebe el staff.` };
     } catch (e) {

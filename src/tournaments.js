@@ -8,7 +8,7 @@ const { log } = require('./log');
 
 /** Tipos de torneo y su multiplicador de poder. */
 const TIERS = [
-  { mult: 0.8, types: [['shop', 'Shop Cup'], ['ranked', 'Ranked Cup'], ['og', 'OG Cup']] },
+  { mult: 0.4, types: [['shop', 'Shop Cup'], ['ranked', 'Ranked Cup'], ['og', 'OG Cup']] },
   { mult: 1.0, types: [['cash', 'Cash Cup'], ['victory', 'Victory Cup'], ['div', 'Div Cup'], ['ssqual', 'Solo Series Qual'], ['ps', 'PS Cup'], ['resopen', 'RES Opens / PI / Heats']] },
   { mult: 1.2, types: [['divfinal', 'Div Cup Final'], ['resqualfinal', 'RES Qual Final'], ['fncsheats', 'FNCS Heats'], ['ssfinal', 'Solo Series Final']] },
   { mult: 1.4, types: [['fncsmajor', 'FNCS Major Final'], ['reschamps', 'RES Champs'], ['summitublb', 'Summit UB/LB']] },
@@ -107,20 +107,22 @@ function reviewPayload(t) {
 
 /**
  * Sube un resultado (queda pendiente hasta que el staff lo apruebe).
- * @param o { by, teammates[], type, placement, name, image: Buffer }
+ * Si lo sube el staff (staff = su miembro), no hace falta captura, puede ponerlo para otros jugadores y queda aprobado directamente.
+ * @param o { by, teammates[], players[] (solo staff), type, placement, name, image: Buffer, staff }
  * @returns el resultado creado, o lanza un Error con el motivo (texto para el jugador)
  */
-async function submit(guild, { by, teammates = [], type, placement, name, image }) {
+async function submit(guild, { by, teammates = [], players: forPlayers, type, placement, name, image, staff = null }) {
   const problem = (msg) => { throw Object.assign(new Error(msg), { user: true }); };
   if (!TYPES[type]) problem('Ese tipo de torneo no existe.');
   if (!Number.isInteger(placement) || placement < 1) problem('El puesto tiene que ser un número (1 o más).');
   if (placement > MAX_PLACE) problem(`Solo puntúan los puestos hasta el **${fmt(MAX_PLACE)}**.`);
-  const players = [...new Set([by, ...teammates])];
-  if (players.length > 4) problem('Como mucho 4 jugadores por resultado (tú y 3 compañeros).');
-  if (!Buffer.isBuffer(image) || !image.length) problem('Falta la captura del resultado.');
-  if (image.length > 8 * 1024 * 1024) problem('La captura pesa demasiado (máximo 8 MB).');
-  const kind = imageKind(image);
-  if (!kind) problem('La captura tiene que ser una imagen (PNG, JPG, GIF o WEBP).');
+  const players = [...new Set(staff && forPlayers?.length ? forPlayers : [by, ...teammates])];
+  if (players.length > 4) problem('Como mucho 4 jugadores por resultado.');
+  const hasImage = Buffer.isBuffer(image) && image.length > 0;
+  if (!hasImage && !staff) problem('Falta la captura del resultado.');
+  if (hasImage && image.length > 8 * 1024 * 1024) problem('La captura pesa demasiado (máximo 8 MB).');
+  const kind = hasImage ? imageKind(image) : null;
+  if (hasImage && !kind) problem('La captura tiene que ser una imagen (PNG, JPG, GIF o WEBP).');
   name = String(name ?? '').trim().slice(0, 80) || null;
 
   const mine = db.tournaments(guild.id, (t) => t.by === by && t.status === 'pendiente');
@@ -130,13 +132,18 @@ async function submit(guild, { by, teammates = [], type, placement, name, image 
   if (dupe.length) problem(`Ese resultado ya está subido (resultado #${dupe[0].id}).`);
 
   const t = db.createTournament({ guildId: guild.id, by, players, type, placement, name, points: pointsFor(type, placement), status: 'pendiente', createdAt: Date.now() });
-  fs.mkdirSync(PICS(), { recursive: true });
-  fs.writeFileSync(path.join(PICS(), `${t.id}.${kind}`), image);
-  db.updateTournament(t.id, { image: `${t.id}.${kind}` });
+  if (hasImage) {
+    fs.mkdirSync(PICS(), { recursive: true });
+    fs.writeFileSync(path.join(PICS(), `${t.id}.${kind}`), image);
+    db.updateTournament(t.id, { image: `${t.id}.${kind}` });
+  }
+  // Lo sube el staff: aprobado directamente (sin pasar por el canal de revisión)
+  if (staff) return review(guild, t.id, staff, true);
 
   const channel = await reviewChannel(guild);
   if (channel) {
-    const msg = await channel.send({ ...reviewPayload(db.getTournament(t.id)), files: [picFile(db.getTournament(t.id))] }).catch((e) => console.error('[torneos]', e.message));
+    const file = picFile(db.getTournament(t.id));
+    const msg = await channel.send({ ...reviewPayload(db.getTournament(t.id)), files: file ? [file] : [] }).catch((e) => console.error('[torneos]', e.message));
     if (msg) db.updateTournament(t.id, { reviewMessage: { channelId: channel.id, messageId: msg.id } });
   }
   return db.getTournament(t.id);
