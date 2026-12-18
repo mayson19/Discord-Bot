@@ -224,15 +224,28 @@ function bindReports(root, games) {
 /** Formulario para crear una partida (miembros y admins). */
 function createGameForm(el, { addMe, onCreate }) {
   el.innerHTML = `<div class="form two"><label class="f">Formato<select class="in" id="gf">${[2, 4, 6, 8, 10].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}s · ${n / 2} vs ${n / 2}</option>`).join('')}</select></label>
-    <label class="f">Equipos<select class="in" id="gm"><option value="aleatorio">🎲 Aleatorios</option><option value="equilibrado">⚖️ Equilibrados por puntos</option></select></label></div>
-    <div id="gs" style="margin-top:14px"></div><div class="picked" id="gp" style="margin:12px 0"></div><button class="btn main" id="gc">Crear partida</button>`;
+    <label class="f">Equipos<select class="in" id="gm"><option value="aleatorio">🎲 Aleatorios</option><option value="equilibrado">⚖️ Equilibrados por nivel</option></select></label></div>
+    <div class="btns" style="margin-top:14px"><button class="btn" id="gv">🔊 Añadir a los que están en la call</button></div><small class="sub" id="gvn"></small>
+    <div id="gs" style="margin-top:10px"></div><div class="picked" id="gp" style="margin:12px 0"></div><button class="btn main" id="gc">Crear partida</button>`;
   let players = addMe ? [{ id: state.me.user.id, name: state.me.member.name, me: true }] : [];
   const draw = () => {
-    $('#gp', el).innerHTML = `${players.map((m) => `<span data-id="${m.id}">${esc(m.name)}${m.me ? ' (tú)' : ' ✕'}</span>`).join('')}<small class="sub" style="margin:6px">${players.length}/${$('#gf', el).value}</small>`;
+    // El formato sigue al número de jugadores cuando es par (2, 4, 6, 8 o 10)
+    if (players.length >= 2 && players.length <= 10 && players.length % 2 === 0) $('#gf', el).value = String(players.length);
+    $('#gp', el).innerHTML = `${players.map((m) => `<span data-id="${m.id}" title="Quitar">${esc(m.name)}${m.me ? ' (tú)' : ' ✕'}</span>`).join('')}<small class="sub" style="margin:6px">${players.length}/${$('#gf', el).value}</small>`;
     $$('#gp span', el).forEach((sp) => { sp.onclick = () => { players = players.filter((x) => x.me || x.id !== sp.dataset.id); draw(); }; });
   };
   draw();
   $('#gf', el).onchange = draw;
+  $('#gv', el).onclick = async () => {
+    const v = await get('/api/voice').catch(() => null);
+    if (!v) return;
+    const fresh = v.members.filter((m) => !players.some((x) => x.id === m.id));
+    players.push(...fresh);
+    $('#gvn', el).textContent = v.members.length
+      ? `${v.channel ? `En 🔊 ${v.channel}` : 'En las calls'} hay ${v.members.length}. ${fresh.length ? `Añadidos ${fresh.length}.` : 'Ya estaban todos.'} Pulsa en un nombre para quitarlo si no juega.`
+      : 'No hay nadie en las calls ahora mismo.';
+    draw();
+  };
   memberSearch($('#gs', el), (m) => { if (!players.some((x) => x.id === m.id)) players.push(m); draw(); }, 'Añadir jugador…');
   $('#gc', el).onclick = () => onCreate({ format: Number($('#gf', el).value), mode: $('#gm', el).value, players: players.map((m) => m.id) }).then(reload, () => {});
 }
@@ -538,7 +551,7 @@ async function adminView(tab = admin.tab) {
   admin.tab = tab;
   admin.data = await get('/api/admin/state');
   const d = admin.data;
-  const tabs = [['resumen', '📋 Resumen'], ['jugadores', '👥 Jugadores'], ['partidas', '🎮 Partidas'], ['puntos', '🎯 Puntos'], ['extras', '✨ Temporadas y extras'], ['roles', '🛡️ Roles y canales'], ['anuncios', '📣 Anuncios'], ['categorias', '🔒 Categorías'], ['copias', '💾 Copias']];
+  const tabs = [['resumen', '📋 Resumen'], ['jugadores', '👥 Jugadores'], ['partidas', '🎮 Partidas'], ['puntos', '🎯 Puntos'], ['extras', '✨ Temporadas y extras'], ['roles', '🛡️ Roles y canales'], ['niveles', '⚖️ Niveles'], ['anuncios', '📣 Anuncios'], ['categorias', '🔒 Categorías'], ['copias', '💾 Copias']];
   $('#main').innerHTML = `${header()}<h1 class="title">🛡️ Administración</h1><p class="sub">Todo lo del bot y de <b>/settings</b>, desde aquí. Lo que cambies se aplica al momento en Discord y queda en el registro.</p>
     <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="adm"></div>`;
   $$('.tabs button').forEach((b) => { b.onclick = () => adminView(b.dataset.t).catch(showError); });
@@ -548,6 +561,31 @@ async function adminView(tab = admin.tab) {
 const reload = () => adminView(admin.tab).catch(showError);
 
 const ADMIN_TABS = {
+  niveles(el, d) {
+    // Lista de mejor a peor. Cada fila es un nivel; varios en la misma fila están igual de buenos.
+    let tiers = d.skill.tiers.map((t) => t.map((p) => ({ id: p.id, name: p.name })));
+    const draw = () => {
+      $('#tl', el).innerHTML = tiers.map((t, i) => `<div class="li tier"><b class="tn">${i + 1}</b><div class="grow picked">${t.map((p) => `<span data-i="${i}" data-id="${p.id}" title="Quitar">${esc(p.name)} ✕</span>`).join('')}</div>
+        <div class="btns"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} title="Subir">↑</button><button class="btn sm" data-down="${i}" ${i < tiers.length - 1 ? '' : 'disabled'} title="Bajar">↓</button>${i ? `<button class="btn sm" data-join="${i}" title="Mismo nivel que el de arriba">= arriba</button>` : ''}${t.length > 1 ? `<button class="btn sm" data-split="${i}" title="Separar en niveles distintos">Separar</button>` : ''}</div></div>`).join('')
+        || '<div class="empty">La lista está vacía: los equipos equilibrados saldrán al azar.</div>';
+      $$('#tl span', el).forEach((sp) => { sp.onclick = () => { const i = Number(sp.dataset.i); tiers[i] = tiers[i].filter((p) => p.id !== sp.dataset.id); tiers = tiers.filter((t) => t.length); draw(); }; });
+      const swap = (a, b) => { [tiers[a], tiers[b]] = [tiers[b], tiers[a]]; draw(); };
+      $$('[data-up]', el).forEach((b) => { b.onclick = () => swap(Number(b.dataset.up), Number(b.dataset.up) - 1); });
+      $$('[data-down]', el).forEach((b) => { b.onclick = () => swap(Number(b.dataset.down), Number(b.dataset.down) + 1); });
+      $$('[data-join]', el).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.join); tiers[i - 1].push(...tiers[i]); tiers.splice(i, 1); draw(); }; });
+      $$('[data-split]', el).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.split); tiers.splice(i, 1, ...tiers[i].map((p) => [p])); draw(); }; });
+    };
+    el.innerHTML = `<section class="card"><h2>⚖️ Niveles de los jugadores</h2>
+      <p class="sub">Los <b>equipos equilibrados</b> se hacen con esta lista: arriba el mejor, abajo el peor. Si dos están en la misma fila, cuentan igual. Quien no esté en la lista cuenta como el más flojo.</p>
+      ${d.skill.missing.length ? `<div class="warnbox">⚠️ No encontré en el servidor a: <b>${d.skill.missing.map(esc).join(', ')}</b>. Búscalos abajo y añádelos.</div>` : ''}
+      <div class="list" id="tl" style="margin:14px 0"></div>
+      <div id="ts"></div>
+      <div class="btns" style="margin-top:16px"><button class="btn main" id="tsv">Guardar niveles</button></div></section>`;
+    draw();
+    memberSearch($('#ts', el), (m) => { if (!tiers.some((t) => t.some((p) => p.id === m.id))) tiers.push([{ id: m.id, name: m.name }]); draw(); }, 'Añadir jugador al final de la lista…');
+    $('#tsv', el).onclick = () => act('skillTiers', { tiers: tiers.map((t) => t.map((p) => p.id)) }).then(reload, () => {});
+  },
+
   resumen(el, d) {
     const colors = { info: '#c49a95', ok: '#4ade80', warn: '#f2b84b', danger: '#ff6b6b' };
     el.innerHTML = `<div class="grid g-home">

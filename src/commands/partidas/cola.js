@@ -42,7 +42,7 @@ module.exports = {
     .addIntegerOption((o) => o.setName('formato').setDescription('Número total de jugadores').setRequired(true)
       .addChoices(...FORMATS.map((n) => ({ name: `${n}s (${n / 2} vs ${n / 2})`, value: n }))))
     .addStringOption((o) => o.setName('equipos').setDescription('Cómo repartir los equipos (por defecto, aleatorios)')
-      .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por puntos', value: 'equilibrado' }))
+      .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por nivel', value: 'equilibrado' }))
     .addBooleanOption((o) => o.setName('apuntarme').setDescription('¿Entras tú en la cola? (por defecto, sí)')),
 
   async execute(interaction) {

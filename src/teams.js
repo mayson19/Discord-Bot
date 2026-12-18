@@ -1,5 +1,6 @@
-// Reparto de jugadores en dos equipos: aleatorio o equilibrado por puntos.
+// Reparto de jugadores en dos equipos: aleatorio o equilibrado por nivel (la lista de niveles del admin).
 const db = require('./db');
+const { teamSkill, tiers } = require('./skill');
 
 function shuffle(array) {
   const a = [...array];
@@ -33,15 +34,16 @@ const sumPoints = (guildId, team) => team.reduce((acc, id) => acc + db.getPoints
 
 /**
  * Reparte a los jugadores.
- * mode 'aleatorio': al azar. 'equilibrado': la diferencia de puntos entre equipos lo más pequeña posible
- * (si hay varias igual de buenas, elige una al azar). Con previous, intenta no repetir esos equipos.
+ * mode 'aleatorio': al azar. 'equilibrado': la diferencia de nivel entre equipos lo más pequeña posible,
+ * según la lista de niveles (si hay varias igual de buenas, elige una al azar). Con previous, intenta no repetir esos equipos.
  */
 function makeTeams(ids, { mode = 'aleatorio', guildId, previous } = {}) {
   const prevKey = previous && teamsKey(previous);
   if (mode === 'equilibrado') {
+    const list = tiers(guildId);
     const options = allSplits(ids)
       .filter((t) => !prevKey || teamsKey(t) !== prevKey || ids.length === 2)
-      .map((t) => ({ t, diff: Math.abs(sumPoints(guildId, t[0]) - sumPoints(guildId, t[1])) }));
+      .map((t) => ({ t, diff: Math.abs(teamSkill(guildId, t[0], list) - teamSkill(guildId, t[1], list)) }));
     const best = Math.min(...options.map((o) => o.diff));
     const candidates = options.filter((o) => o.diff === best);
     const chosen = candidates[Math.floor(Math.random() * candidates.length)].t;

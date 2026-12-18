@@ -149,6 +149,7 @@ function createServer(client) {
           const prof = p.match(/^\/api\/profile\/(\d+)$/);
           if (prof) return send(res, 200, await api.profile(ctx, prof[1]));
           if (p === '/api/members') return send(res, 200, await api.searchMembers(ctx, url.searchParams.get('q')));
+          if (p === '/api/voice') return send(res, 200, api.voiceMembers(ctx));
           if (p === '/api/tournaments') return send(res, 200, await api.tournaments(ctx));
           const pic = p.match(/^\/api\/torneo-foto\/(\d+)$/);
           if (pic) {
@@ -170,6 +171,7 @@ function createServer(client) {
         if (p.startsWith('/api/admin/')) {
           if (!isCrown(member, guild.id)) return send(res, 403, { error: 'Solo la 👑 corona puede usar el panel de administración.' });
           if (req.method === 'GET' && p === '/api/admin/state') return send(res, 200, await api.adminState(ctx));
+          if (req.method === 'GET' && p === '/api/admin/voice') return send(res, 200, api.voiceMembers(ctx));
           if (req.method === 'GET' && p === '/api/admin/members') return send(res, 200, await api.searchMembers(ctx, url.searchParams.get('q')));
           if (req.method === 'GET' && p === '/api/admin/backup') {
             res.writeHead(200, { 'Content-Type': 'application/json', 'Content-Disposition': `attachment; filename="copia-bot_${new Date().toISOString().slice(0, 10)}.json"`, 'Cache-Control': 'no-store', ...SECURITY });

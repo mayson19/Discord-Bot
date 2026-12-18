@@ -6,7 +6,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 
 | Comando | Qué hace |
 |---|---|
-| `/game formato jugador1 jugador2 … [equipos]` | Crea una partida. Equipos **aleatorios** o **equilibrados** por puntos. Formatos: 2s, 4s, 6s, 8s y 10s. |
+| `/game formato jugador1 jugador2 … [equipos]` | Crea una partida. Equipos **aleatorios** o **equilibrados por nivel** (según la lista de niveles del admin). Formatos: 2s, 4s, 6s, 8s y 10s. |
 | `/cola formato [equipos]` | Abre una cola con botón **Unirme**. Cuando se llena, crea la partida sola. |
 | `/perfil [usuario]` | Puntos, puesto, victorias, rachas, mejor compañero, últimas partidas, MVPs, fichas, títulos de temporada y **logros**. |
 | `/vs rival [jugador]` | Cara a cara entre dos personas: cuántas veces han jugado juntos y en contra, quién gana más y últimos encuentros. |
@@ -61,6 +61,8 @@ Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que
   En el chat de la categoría hay un único mensaje con el menú **¿Qué quieres hacer?**. Solo el dueño puede usarlo para dar o quitar acceso, meter gente en una sala, moverla o echarla, **cambiar los nombres** (categoría, chat y salas) y el **máximo de personas por sala**, y **cerrar la categoría**, que lo borra todo: la categoría, todos sus canales (también los que haya creado el dueño a mano) y los tres roles. Al arrancar, el bot borra también las categorías vacías que se hayan quedado colgadas (🔒 … o *six seven*). Una categoría por persona. Quién puede crear se cambia en `/settings` → Roles (por defecto, el rol que se llame "Jefes"; si no existe, el bot lo crea).
 
 - **#crear-partida**: lo ve todo el mundo, pero solo escribe el bot. Los **Jefes** pulsan el formato (2s…10s), eligen equipos aleatorios o equilibrados y marcan a los jugadores; la partida se publica en el canal. Si ya existe un canal `#crear-partida`, se usa ese.
+  - **🔊 Con la gente de la call**: el bot añade a todos los que están en tu call (o en todas las calls si no estás en ninguna, menos la de AFK). Desmarcas a quien no juegue, eliges aleatorios o equilibrados y creas. El formato sale solo del número de jugadores (tiene que ser par, de 2 a 10). En la web, en «Crear partida», está el botón **🔊 Añadir a los que están en la call**.
+- **⚖️ Niveles (equipos equilibrados)**: los equipos equilibrados se hacen con una lista de niveles de mejor a peor (no con los puntos). La primera vez se rellena sola buscando por nombre: mayson / sanchez, copi, modzy, taufik, veli, asier, soby. Se cambia en la web → Admin → **⚖️ Niveles** (subir, bajar, «= arriba» para poner a dos al mismo nivel, quitar y añadir). Quien no está en la lista cuenta como el más flojo.
 
 El bot necesita los permisos **Gestionar roles**, **Gestionar canales**, **Mover miembros** y **Silenciar miembros** (o Administrador), y su rol debe estar por encima de los roles que da.
 

@@ -50,6 +50,13 @@ module.exports = {
     }
     // Canal público #🏁-torneos (tournament tracker)
     await require('../tournaments').ensureTournamentsChannel(guild).catch((err) => console.error('❌ No pude crear #🏁-torneos:', err.message));
+    // Lista de niveles para los equipos equilibrados: la primera vez se rellena buscando los nombres
+    try {
+      const missing = await require('../skill').seedSkill(guild);
+      if (missing) console.log(missing.length ? `⚖️ Niveles listos. No encontré a: ${missing.join(', ')} (añádelos en la web → Admin → Niveles).` : '⚖️ Niveles de los jugadores listos.');
+    } catch (err) {
+      console.error('❌ No pude preparar los niveles:', err.message);
+    }
     const crown = ensureCrownRole(guild);
     console.log(crown ? `👑 Corona (único que cambia puntos): ${crown.name}` : '👑 Sin rol de corona: solo el dueño del servidor cambia puntos.');
 

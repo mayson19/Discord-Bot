@@ -32,7 +32,7 @@ for (let i = 1; i <= MAX_PLAYERS; i++) {
   if (i === 2) {
     builder.addStringOption((o) =>
       o.setName('equipos').setDescription('Cómo repartir los equipos (por defecto, aleatorios)')
-        .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por puntos', value: 'equilibrado' }),
+        .addChoices({ name: '🎲 Aleatorios', value: 'aleatorio' }, { name: '⚖️ Equilibrados por nivel', value: 'equilibrado' }),
     );
   }
 }
@@ -42,12 +42,11 @@ const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
 function gameEmbed(game) {
   const balanced = game.mode === 'equilibrado';
-  const pts = (i) => (balanced && game.teamPoints ? `\n*${game.teamPoints[i].toLocaleString('es-ES')} pts*` : '');
   const embed = new EmbedBuilder()
-    .setTitle(`🎮 Partida #${game.id} · ${game.format}s${balanced ? ' · ⚖️ Equilibrada' : ''}`)
+    .setTitle(`🎮 Partida #${game.id} · ${game.format}s${balanced ? ' · ⚖️ Equilibrada por nivel' : ''}`)
     .addFields(
-      { name: '🔵 Team 1', value: mentionList(game.teams[0], game) + pts(0), inline: true },
-      { name: '🔴 Team 2', value: mentionList(game.teams[1], game) + pts(1), inline: true },
+      { name: '🔵 Team 1', value: mentionList(game.teams[0], game), inline: true },
+      { name: '🔴 Team 2', value: mentionList(game.teams[1], game), inline: true },
     );
   if (waitingReady(game)) {
     embed.setColor(0xf2b84b)
@@ -227,7 +226,7 @@ module.exports = {
   },
 
   async handleButton(interaction, [action, id, extra]) {
-    if (action === 'panel') return panel.handleButton(interaction, id);
+    if (['panel', 'panelcall', 'callok', 'callre'].includes(action)) return panel.handleButton(interaction, id, action, newGame);
     if (action === 'fichas') {
       const c = db.chips(interaction.guildId, interaction.user.id);
       return interaction.reply({ content: `🪙 Tienes **${c.balance.toLocaleString('es-ES')}** fichas · ${c.betsWon} apuestas ganadas, ${c.betsLost} perdidas.

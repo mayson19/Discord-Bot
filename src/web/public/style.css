@@ -490,3 +490,9 @@ body.captura .row { pointer-events: none; }
 .tres .btn { white-space: nowrap; }
 .warnbox .game { background: rgba(20, 8, 10, .55); }
 .tres .btns .btn { flex: none; width: auto; }
+
+/* Niveles (admin) */
+.tier { align-items: center; gap: 12px; }
+.tier .tn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); flex: none; }
+.tier .btns { flex: none; }
+.tier .btn[disabled] { opacity: .35; pointer-events: none; }

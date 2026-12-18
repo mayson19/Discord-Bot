@@ -227,7 +227,17 @@ async function adminState({ guild }) {
     lastBackupAt: db.getMeta('lastBackupAt') ?? null,
     membersIntent: Boolean(guild.client.membersIntent),
     season: db.getSeason(guild.id).number,
+    skill: {
+      tiers: await Promise.all((c.skillTiers ?? []).map((t) => whoMany(guild, t))),
+      missing: c.skillMissing ?? [],
+    },
   };
+}
+
+/** Quién está ahora en la call de quien mira (o en todas las calls si no está en ninguna). */
+function voiceMembers({ guild, member }) {
+  const { channel, members } = require('../voicePlayers').voicePlayers(guild, member);
+  return { channel, members: members.map((m) => ({ id: m.id, name: m.displayName, username: m.user.username, avatar: avatarOf(m.user, m), points: db.getPoints(guild.id, m.id) })) };
 }
 
 /** El registro con los <@id>, <#id> y <@&id> cambiados por nombres. */
@@ -364,6 +374,14 @@ const MEMBER_ACTIONS = {
 };
 
 const ACTIONS = {
+  /** Lista de niveles para los equipos equilibrados, de mejor a peor. */
+  async skillTiers({ guild, member }, { tiers }) {
+    const clean = require('../skill').cleanTiers(tiers) ?? fail(400, 'Lista de niveles no válida.');
+    db.setConfig(guild.id, { skillTiers: clean, skillSeeded: true, skillMissing: [] });
+    const names = await Promise.all(clean.map((t) => whoMany(guild, t)));
+    log(guild, { title: '⚖️ Niveles cambiados (web)', text: names.map((t, i) => `**${i + 1}.** ${t.map((p) => p.name).join(' / ')}`).join('\n') || '—', user: member });
+    return { ok: 'Niveles guardados. Los equipos equilibrados ya usan esta lista.' };
+  },
   async points({ guild, member }, { userId, value, delta }) {
     userId = oneId(userId);
     const before = db.getPoints(guild.id, userId);
@@ -628,4 +646,4 @@ const ACTIONS = {
 };
 
 module.exports = {
-  MEMBER_ACTIONS, HttpError, fail, me, leaderboard, tournaments, tournamentPic, profile, games, seasons, chipsRanking, adminState, searchMembers, ACTIONS, CONFIG_FIELDS };
+  MEMBER_ACTIONS, HttpError, fail, me, leaderboard, tournaments, tournamentPic, profile, games, seasons, chipsRanking, adminState, searchMembers, voiceMembers, ACTIONS, CONFIG_FIELDS };
