@@ -1,34 +1,63 @@
 // Niveles de los jugadores para los equipos equilibrados: una lista que pone el admin, de mejor a peor.
-// Cada nivel puede tener varios jugadores (están igual de buenos). Quien no está en la lista cuenta como el peor.
+// Cada nivel tiene un valor (cuánto vale ese jugador) y puede tener varios jugadores igual de buenos.
+// Quien no está en la lista vale 0.
 const db = require('./db');
 
-/** Lista inicial (de mejor a peor). Se busca a cada uno por su nombre en el servidor la primera vez. */
-const SEED = [['mayson', 'sanchez'], ['copi'], ['modzy'], ['taufik'], ['veli'], ['asier'], ['soby']];
+/**
+ * Lista inicial (de mejor a peor) con su valor. Los huecos entre valores marcan la distancia real:
+ * mayson y sanchez muy por encima, copi bastante más abajo, modzy un poco por debajo de copi,
+ * y luego taufik, asier, veli y soby, cada uno en su nivel.
+ */
+const SEED = [
+  { names: ['mayson', 'sanchez'], value: 100 },
+  { names: ['copi'], value: 60 },
+  { names: ['modzy'], value: 50 },
+  { names: ['taufik'], value: 35 },
+  { names: ['asier'], value: 25 },
+  { names: ['veli'], value: 15 },
+  { names: ['soby'], value: 5 },
+];
+const SEED_VERSION = 2; // al cambiar SEED se sube, y la lista se vuelve a rellenar una vez
 
-const tiers = (guildId) => db.getConfig(guildId).skillTiers ?? [];
-
-/** Puntuación de nivel: el primero de la lista vale más. Fuera de la lista = 0. */
-function skillOf(guildId, id, list = tiers(guildId)) {
-  const i = list.findIndex((t) => t.includes(id));
-  return i < 0 ? 0 : list.length - i;
+/** { tiers: [[ids]], values: [número por nivel] } */
+function skillList(guildId) {
+  const c = db.getConfig(guildId);
+  const tiers = c.skillTiers ?? [];
+  const values = tiers.map((_, i) => (Number.isFinite(c.skillValues?.[i]) ? c.skillValues[i] : (tiers.length - i) * 10));
+  return { tiers, values };
 }
 
-const teamSkill = (guildId, team, list = tiers(guildId)) => team.reduce((acc, id) => acc + skillOf(guildId, id, list), 0);
+/** Lo que vale un jugador. Fuera de la lista = 0. */
+function skillOf(guildId, id, list = skillList(guildId)) {
+  const i = list.tiers.findIndex((t) => t.includes(id));
+  return i < 0 ? 0 : list.values[i];
+}
 
-/** Limpia una lista que llega de fuera: niveles con ids, sin repetidos ni niveles vacíos. */
-function cleanTiers(raw) {
+const teamSkill = (guildId, team, list = skillList(guildId)) => team.reduce((acc, id) => acc + skillOf(guildId, id, list), 0);
+
+/** Jugadores de una lista de ids que no están en los niveles. */
+const unlisted = (guildId, ids, list = skillList(guildId)) => ids.filter((id) => !list.tiers.some((t) => t.includes(id)));
+
+/** Limpia lo que llega de la web: niveles con ids y su valor, sin repetidos ni niveles vacíos. */
+function cleanTiers(raw, rawValues) {
   if (!Array.isArray(raw) || raw.length > 50) return null;
+  if (rawValues !== undefined && (!Array.isArray(rawValues) || rawValues.length !== raw.length)) return null;
   const seen = new Set();
-  const out = [];
-  for (const t of raw) {
+  const tiers = [];
+  const values = [];
+  for (const [i, t] of raw.entries()) {
     if (!Array.isArray(t) || t.length > 25) return null;
     const ids = [];
     for (const id of t.map(String)) {
       if (/^\d{1,25}$/.test(id) && !seen.has(id)) { seen.add(id); ids.push(id); }
     }
-    if (ids.length) out.push(ids);
+    if (!ids.length) continue;
+    const v = rawValues === undefined ? (raw.length - i) * 10 : Number(rawValues[i]);
+    if (!Number.isFinite(v) || v < 0 || v > 100000) return null;
+    tiers.push(ids);
+    values.push(Math.round(v));
   }
-  return out;
+  return { tiers, values };
 }
 
 /** Busca a un miembro por nombre: primero nombre exacto, luego que empiece igual, luego que lo contenga. */
@@ -43,23 +72,24 @@ async function findByName(guild, name) {
     ?? null;
 }
 
-/** La primera vez, rellena la lista con los nombres de SEED. Devuelve los nombres que no encontró. */
+/** Rellena la lista con SEED (la primera vez o si SEED cambió). Devuelve los nombres que no encontró, o null si no hacía falta. */
 async function seedSkill(guild) {
   const c = db.getConfig(guild.id);
-  if (c.skillSeeded) return null;
+  if ((c.skillSeedVersion ?? (c.skillSeeded ? 1 : 0)) >= SEED_VERSION) return null;
   const used = new Set();
   const missing = [];
-  const list = [];
+  const tiers = [];
+  const values = [];
   for (const tier of SEED) {
     const ids = [];
-    for (const name of tier) {
+    for (const name of tier.names) {
       const m = await findByName(guild, name);
       if (m && !used.has(m.id)) { used.add(m.id); ids.push(m.id); } else missing.push(name);
     }
-    if (ids.length) list.push(ids);
+    if (ids.length) { tiers.push(ids); values.push(tier.value); }
   }
-  db.setConfig(guild.id, { skillTiers: list, skillSeeded: true, skillMissing: missing });
+  db.setConfig(guild.id, { skillTiers: tiers, skillValues: values, skillSeeded: true, skillSeedVersion: SEED_VERSION, skillMissing: missing });
   return missing;
 }
 
-module.exports = { SEED, tiers, skillOf, teamSkill, cleanTiers, seedSkill };
+module.exports = { SEED, SEED_VERSION, skillList, skillOf, teamSkill, unlisted, cleanTiers, seedSkill };

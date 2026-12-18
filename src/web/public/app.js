@@ -563,27 +563,29 @@ const reload = () => adminView(admin.tab).catch(showError);
 const ADMIN_TABS = {
   niveles(el, d) {
     // Lista de mejor a peor. Cada fila es un nivel; varios en la misma fila están igual de buenos.
-    let tiers = d.skill.tiers.map((t) => t.map((p) => ({ id: p.id, name: p.name })));
+    let tiers = d.skill.tiers.map((t, i) => ({ value: d.skill.values[i], people: t.map((p) => ({ id: p.id, name: p.name })) }));
     const draw = () => {
-      $('#tl', el).innerHTML = tiers.map((t, i) => `<div class="li tier"><b class="tn">${i + 1}</b><div class="grow picked">${t.map((p) => `<span data-i="${i}" data-id="${p.id}" title="Quitar">${esc(p.name)} ✕</span>`).join('')}</div>
-        <div class="btns"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} title="Subir">↑</button><button class="btn sm" data-down="${i}" ${i < tiers.length - 1 ? '' : 'disabled'} title="Bajar">↓</button>${i ? `<button class="btn sm" data-join="${i}" title="Mismo nivel que el de arriba">= arriba</button>` : ''}${t.length > 1 ? `<button class="btn sm" data-split="${i}" title="Separar en niveles distintos">Separar</button>` : ''}</div></div>`).join('')
+      $('#tl', el).innerHTML = tiers.map((t, i) => `<div class="li tier"><b class="tn">${i + 1}</b><div class="grow picked">${t.people.map((p) => `<span data-i="${i}" data-id="${p.id}" title="Quitar">${esc(p.name)} ✕</span>`).join('')}</div>
+        <label class="tv" title="Cuánto vale cada jugador de este nivel">Vale <input class="in" type="number" min="0" max="100000" data-v="${i}" value="${t.value}"></label>
+        <div class="btns"><button class="btn sm" data-up="${i}" ${i ? '' : 'disabled'} title="Subir">↑</button><button class="btn sm" data-down="${i}" ${i < tiers.length - 1 ? '' : 'disabled'} title="Bajar">↓</button>${i ? `<button class="btn sm" data-join="${i}" title="Mismo nivel que el de arriba">= arriba</button>` : ''}${t.people.length > 1 ? `<button class="btn sm" data-split="${i}" title="Separar en niveles distintos">Separar</button>` : ''}</div></div>`).join('')
         || '<div class="empty">La lista está vacía: los equipos equilibrados saldrán al azar.</div>';
-      $$('#tl span', el).forEach((sp) => { sp.onclick = () => { const i = Number(sp.dataset.i); tiers[i] = tiers[i].filter((p) => p.id !== sp.dataset.id); tiers = tiers.filter((t) => t.length); draw(); }; });
+      $$('#tl [data-v]', el).forEach((inp) => { inp.oninput = () => { tiers[Number(inp.dataset.v)].value = Number(inp.value); }; });
+      $$('#tl span', el).forEach((sp) => { sp.onclick = () => { const i = Number(sp.dataset.i); tiers[i].people = tiers[i].people.filter((p) => p.id !== sp.dataset.id); tiers = tiers.filter((t) => t.people.length); draw(); }; });
       const swap = (a, b) => { [tiers[a], tiers[b]] = [tiers[b], tiers[a]]; draw(); };
       $$('[data-up]', el).forEach((b) => { b.onclick = () => swap(Number(b.dataset.up), Number(b.dataset.up) - 1); });
       $$('[data-down]', el).forEach((b) => { b.onclick = () => swap(Number(b.dataset.down), Number(b.dataset.down) + 1); });
-      $$('[data-join]', el).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.join); tiers[i - 1].push(...tiers[i]); tiers.splice(i, 1); draw(); }; });
-      $$('[data-split]', el).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.split); tiers.splice(i, 1, ...tiers[i].map((p) => [p])); draw(); }; });
+      $$('[data-join]', el).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.join); tiers[i - 1].people.push(...tiers[i].people); tiers.splice(i, 1); draw(); }; });
+      $$('[data-split]', el).forEach((b) => { b.onclick = () => { const i = Number(b.dataset.split); tiers.splice(i, 1, ...tiers[i].people.map((p) => ({ value: tiers[i].value, people: [p] }))); draw(); }; });
     };
     el.innerHTML = `<section class="card"><h2>⚖️ Niveles de los jugadores</h2>
-      <p class="sub">Los <b>equipos equilibrados</b> se hacen con esta lista: arriba el mejor, abajo el peor. Si dos están en la misma fila, cuentan igual. Quien no esté en la lista cuenta como el más flojo.</p>
+      <p class="sub">Los <b>equipos equilibrados</b> se hacen con esta lista: arriba el mejor, abajo el peor. <b>«Vale»</b> es lo que cuenta cada jugador de esa fila: el bot reparte para que los dos equipos sumen lo más parecido posible. Deja más hueco entre valores cuanto más lejos esté uno del otro. Si dos están en la misma fila, cuentan igual. Quien no esté en la lista vale 0.</p>
       ${d.skill.missing.length ? `<div class="warnbox">⚠️ No encontré en el servidor a: <b>${d.skill.missing.map(esc).join(', ')}</b>. Búscalos abajo y añádelos.</div>` : ''}
       <div class="list" id="tl" style="margin:14px 0"></div>
       <div id="ts"></div>
       <div class="btns" style="margin-top:16px"><button class="btn main" id="tsv">Guardar niveles</button></div></section>`;
     draw();
-    memberSearch($('#ts', el), (m) => { if (!tiers.some((t) => t.some((p) => p.id === m.id))) tiers.push([{ id: m.id, name: m.name }]); draw(); }, 'Añadir jugador al final de la lista…');
-    $('#tsv', el).onclick = () => act('skillTiers', { tiers: tiers.map((t) => t.map((p) => p.id)) }).then(reload, () => {});
+    memberSearch($('#ts', el), (m) => { if (!tiers.some((t) => t.people.some((p) => p.id === m.id))) tiers.push({ value: Math.max(0, (tiers.at(-1)?.value ?? 10) - 5), people: [{ id: m.id, name: m.name }] }); draw(); }, 'Añadir jugador al final de la lista…');
+    $('#tsv', el).onclick = () => act('skillTiers', { tiers: tiers.map((t) => t.people.map((p) => p.id)), values: tiers.map((t) => t.value) }).then(reload, () => {});
   },
 
   resumen(el, d) {

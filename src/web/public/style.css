@@ -496,3 +496,5 @@ body.captura .row { pointer-events: none; }
 .tier .tn { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; background: var(--card-2); flex: none; }
 .tier .btns { flex: none; }
 .tier .btn[disabled] { opacity: .35; pointer-events: none; }
+.tier .tv { display: flex; align-items: center; gap: 6px; font-size: 13px; color: var(--muted, #bbb); flex: none; }
+.tier .tv .in { width: 84px; padding: 6px 8px; }

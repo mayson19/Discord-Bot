@@ -7,6 +7,7 @@ const { canCreateGame, canManageGame } = require('../../permissions');
 const { setResult, parseResult, waitingReady, markReady, teamsReady, NOT_STARTED } = require('../../games');
 const { syncTop3 } = require('../../top3');
 const { makeTeams, sumPoints } = require('../../teams');
+const skill = require('../../skill');
 const { log } = require('../../log');
 const { notifyPlayers } = require('../../notify');
 const panel = require('./_panelPartida');
@@ -42,12 +43,16 @@ const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
 function gameEmbed(game) {
   const balanced = game.mode === 'equilibrado';
+  const lvl = (i) => (balanced && game.teamSkill ? `\n*Nivel ${game.teamSkill[i]}*` : '');
   const embed = new EmbedBuilder()
     .setTitle(`🎮 Partida #${game.id} · ${game.format}s${balanced ? ' · ⚖️ Equilibrada por nivel' : ''}`)
     .addFields(
-      { name: '🔵 Team 1', value: mentionList(game.teams[0], game), inline: true },
-      { name: '🔴 Team 2', value: mentionList(game.teams[1], game), inline: true },
+      { name: '🔵 Team 1', value: mentionList(game.teams[0], game) + lvl(0), inline: true },
+      { name: '🔴 Team 2', value: mentionList(game.teams[1], game) + lvl(1), inline: true },
     );
+  if (balanced && game.unlisted?.length && game.status === 'abierta') {
+    embed.addFields({ name: '⚠️ No están en la lista de niveles (cuentan 0)', value: `${game.unlisted.map((id) => `<@${id}>`).join(' ')}\nAñádelos en la web → Admin → ⚖️ Niveles.` });
+  }
   if (waitingReady(game)) {
     embed.setColor(0xf2b84b)
       .setDescription('⏳ **Para empezar, alguien de cada equipo tiene que darle a ✅ Listo.**\nSe juega a **5** rondas. Si llegáis a **4-4**, se gana por **2** de diferencia (6-4, 7-5, 8-6…).')
@@ -104,6 +109,10 @@ function newGame(interaction, { creatorId, format, teams, previousGameId, mode =
     teams,
     mode,
     teamPoints: teams.map((t) => sumPoints(interaction.guildId, t)),
+    ...(mode === 'equilibrado' ? {
+      teamSkill: teams.map((t) => skill.teamSkill(interaction.guildId, t)),
+      unlisted: skill.unlisted(interaction.guildId, teams.flat()),
+    } : {}),
     previousGameId,
     status: 'abierta',
     ready: [], // la partida empieza cuando todos los jugadores le dan a «Listo»

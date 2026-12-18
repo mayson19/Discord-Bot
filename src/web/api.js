@@ -229,6 +229,7 @@ async function adminState({ guild }) {
     season: db.getSeason(guild.id).number,
     skill: {
       tiers: await Promise.all((c.skillTiers ?? []).map((t) => whoMany(guild, t))),
+      values: require('../skill').skillList(guild.id).values,
       missing: c.skillMissing ?? [],
     },
   };
@@ -375,11 +376,11 @@ const MEMBER_ACTIONS = {
 
 const ACTIONS = {
   /** Lista de niveles para los equipos equilibrados, de mejor a peor. */
-  async skillTiers({ guild, member }, { tiers }) {
-    const clean = require('../skill').cleanTiers(tiers) ?? fail(400, 'Lista de niveles no válida.');
-    db.setConfig(guild.id, { skillTiers: clean, skillSeeded: true, skillMissing: [] });
-    const names = await Promise.all(clean.map((t) => whoMany(guild, t)));
-    log(guild, { title: '⚖️ Niveles cambiados (web)', text: names.map((t, i) => `**${i + 1}.** ${t.map((p) => p.name).join(' / ')}`).join('\n') || '—', user: member });
+  async skillTiers({ guild, member }, { tiers, values }) {
+    const clean = require('../skill').cleanTiers(tiers, values) ?? fail(400, 'Lista de niveles no válida.');
+    db.setConfig(guild.id, { skillTiers: clean.tiers, skillValues: clean.values, skillSeeded: true, skillMissing: [] });
+    const names = await Promise.all(clean.tiers.map((t) => whoMany(guild, t)));
+    log(guild, { title: '⚖️ Niveles cambiados (web)', text: names.map((t, i) => `**${i + 1}.** ${t.map((p) => p.name).join(' / ')} · ${clean.values[i]}`).join('\n') || '—', user: member });
     return { ok: 'Niveles guardados. Los equipos equilibrados ya usan esta lista.' };
   },
   async points({ guild, member }, { userId, value, delta }) {

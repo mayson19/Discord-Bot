@@ -41,7 +41,9 @@ const DEFAULT_CONFIG = {
   tournamentsChannel: null, // #🏁-torneos: resultados de torneos aprobados (lo crea el bot)
   tournamentReviewChannel: null, // canal privado donde el staff aprueba los resultados de torneos
   skillTiers: [], // niveles para los equipos equilibrados, de mejor a peor: [[ids del nivel 1], [ids del nivel 2], …]
+  skillValues: [], // lo que vale cada nivel (mismo orden que skillTiers)
   skillSeeded: false, // ya se rellenó la lista inicial con los nombres
+  skillSeedVersion: 0, // versión de la lista inicial que se usó
   skillMissing: [], // nombres de la lista inicial que no se encontraron en el servidor
   prizes: ['5€', '3€', '2€'], // premio del 1º, 2º y 3º de la tabla (sale en la tabla de /leaderboard y del salón de la fama)
 };

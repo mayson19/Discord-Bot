@@ -8,6 +8,7 @@ const db = require('../../db');
 const { canCreateCalls: isJefe } = require('../../permissions');
 const { makeTeams } = require('../../teams');
 const { voicePlayers } = require('../../voicePlayers');
+const skill = require('../../skill');
 
 const FORMATS = [2, 4, 6, 8, 10];
 const MODES = {
@@ -41,7 +42,7 @@ const MAX_OPTIONS = 25; // Discord no deja más opciones en un menú
 function readCall(interaction, mode = 'equilibrado') {
   const { channel, members } = voicePlayers(interaction.guild, interaction.member);
   const people = members.slice(0, MAX_OPTIONS).map((m) => ({ id: m.id, name: m.displayName }));
-  const s = { people, picked: people.map((p) => p.id), mode, channel, at: Date.now() };
+  const s = { guildId: interaction.guildId, people, picked: people.map((p) => p.id), mode, channel, at: Date.now() };
   sessions.set(interaction.user.id, s);
   for (const [k, v] of sessions) if (Date.now() - v.at > 15 * 60 * 1000) sessions.delete(k);
   return s;
@@ -53,6 +54,8 @@ const callProblem = (n) => (n < 2 ? 'Hacen falta al menos **2** jugadores.'
   : null);
 
 function callView(s, note) {
+  const list = skill.skillList(s.guildId);
+  const lvlName = (id) => (list.tiers.some((t) => t.includes(id)) ? `nivel ${skill.skillOf(s.guildId, id, list)}` : 'sin nivel (cuenta 0)');
   const n = s.picked.length;
   const problem = callProblem(n);
   const where = s.channel ? `en **🔊 ${s.channel}**` : 'en las calls del servidor';
@@ -61,7 +64,7 @@ function callView(s, note) {
     .setTitle(`🔊 Partida con la gente de la call${n >= 2 && !problem ? ` · ${n}s` : ''}`)
     .setDescription(s.people.length
       ? `Están ${where}. **Desmarca en el menú a quien no juegue.**\n\n`
-        + s.people.map((p) => `${s.picked.includes(p.id) ? '✅' : '❌'} ${p.name}`).join('\n')
+        + s.people.map((p) => `${s.picked.includes(p.id) ? '✅' : '❌'} ${p.name}${s.mode === 'equilibrado' ? ` · *${lvlName(p.id)}*` : ''}`).join('\n')
         + `\n\n${MODES[s.mode].emoji} ${MODES[s.mode].label}${problem ? `\n\n⚠️ ${problem}` : ''}${note ? `\n\n${note}` : ''}`
       : `No hay nadie ${where}. Entrad en una call y pulsa **🔄 Volver a leer la call**.`);
   const components = [];

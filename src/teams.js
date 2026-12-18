@@ -1,6 +1,6 @@
 // Reparto de jugadores en dos equipos: aleatorio o equilibrado por nivel (la lista de niveles del admin).
 const db = require('./db');
-const { teamSkill, tiers } = require('./skill');
+const { teamSkill, skillList } = require('./skill');
 
 function shuffle(array) {
   const a = [...array];
@@ -40,7 +40,7 @@ const sumPoints = (guildId, team) => team.reduce((acc, id) => acc + db.getPoints
 function makeTeams(ids, { mode = 'aleatorio', guildId, previous } = {}) {
   const prevKey = previous && teamsKey(previous);
   if (mode === 'equilibrado') {
-    const list = tiers(guildId);
+    const list = skillList(guildId);
     const options = allSplits(ids)
       .filter((t) => !prevKey || teamsKey(t) !== prevKey || ids.length === 2)
       .map((t) => ({ t, diff: Math.abs(teamSkill(guildId, t[0], list) - teamSkill(guildId, t[1], list)) }));
