@@ -81,18 +81,27 @@ function parseResult(t1, t2) {
 
 /** La partida está creada pero todavía faltan jugadores por darle a «Listo». (Las partidas de antes ya cuentan como empezadas.) */
 const waitingReady = (game) => game?.status === 'abierta' && Array.isArray(game.ready) && !game.startedAt;
-const NOT_STARTED = 'La partida todavía no ha empezado: todos los jugadores tienen que darle a **Listo**.';
+const NOT_STARTED = 'La partida todavía no ha empezado: falta que alguien de cada equipo le dé a **Listo**.';
 
-/** Marca a un jugador como listo. Devuelve { error } o { game, started } (started = era el último que faltaba). */
-function markReady(game, userId) {
+/** Qué equipos tienen ya a alguien listo: [true/false, true/false]. */
+const teamsReady = (game) => game.teams.map((t) => t.some((id) => game.ready?.includes(id)));
+
+/**
+ * Darle a «Listo». La partida empieza cuando hay alguien listo en cada equipo,
+ * o al momento si le da quien la creó y es admin (aunque no juegue).
+ * Devuelve { error } o { game, started }.
+ */
+function markReady(game, member) {
   if (!game || game.status !== 'abierta') return { error: 'Esa partida ya está cerrada.' };
   if (!waitingReady(game)) return { error: 'La partida ya ha empezado.' };
-  if (!game.teams.flat().includes(userId)) return { error: 'Solo pueden darle a Listo los jugadores de la partida.' };
-  if (game.ready.includes(userId)) return { error: 'Ya estás listo. Falta que le den los demás.' };
-  const ready = [...game.ready, userId];
-  const started = ready.length >= game.teams.flat().length;
+  const adminCreator = member.id === game.creatorId && require('./permissions').canOpenSettings(member, game.guildId);
+  const team = game.teams.findIndex((t) => t.includes(member.id));
+  if (!adminCreator && team < 0) return { error: 'Solo pueden darle a Listo los jugadores de la partida.' };
+  if (!adminCreator && teamsReady(game)[team]) return { error: 'Tu equipo ya está listo. Falta el otro equipo.' };
+  const ready = game.ready.includes(member.id) ? game.ready : [...game.ready, member.id];
+  const started = adminCreator || teamsReady({ ...game, ready }).every(Boolean);
   db.updateGame(game.id, { ready, ...(started ? { startedAt: Date.now() } : {}) });
   return { game: db.getGame(game.id), started };
 }
 
-module.exports = { setResult, voidGame, parseResult, scoreProblem, streakBefore, waitingReady, markReady, NOT_STARTED };
+module.exports = { setResult, voidGame, parseResult, scoreProblem, streakBefore, waitingReady, markReady, teamsReady, NOT_STARTED };

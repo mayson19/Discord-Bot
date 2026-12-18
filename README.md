@@ -31,7 +31,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 ### Partidas
 
 1. `/game` reparte a los jugadores en dos equipos al azar y publica un mensaje con los equipos.
-   Para empezar, **todos los jugadores tienen que darle a ✅ Listo** (en Discord o en la web). Hasta entonces no se puede poner el resultado, mover a las calls ni apostar.
+   Para empezar, **alguien de cada equipo tiene que darle a ✅ Listo** (en Discord o en la web). Si la partida la creó un admin, basta con que le dé él. Hasta entonces no se puede poner el resultado, mover a las calls ni apostar.
 2. Al acabar, quien creó la partida, un admin o un rol autorizado pulsa **📝 Poner resultado** y escribe las rondas de cada equipo. También se puede **Cancelar**.
    Se juega a **5** rondas: valen 5-0, 5-1, 5-2 y 5-3. Si se llega a **4-4**, se gana por **2 de diferencia**: 6-4, 7-5, 8-6, 9-7… Cualquier otro resultado (5-4, 6-3…) se rechaza.
 3. Puntos (configurables en `/settings`), siendo *diferencia* las rondas de ventaja del ganador:

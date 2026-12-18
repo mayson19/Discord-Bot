@@ -4,7 +4,7 @@ const {
 } = require('discord.js');
 const db = require('../../db');
 const { canCreateGame, canManageGame } = require('../../permissions');
-const { setResult, parseResult, waitingReady, markReady, NOT_STARTED } = require('../../games');
+const { setResult, parseResult, waitingReady, markReady, teamsReady, NOT_STARTED } = require('../../games');
 const { syncTop3 } = require('../../top3');
 const { makeTeams, sumPoints } = require('../../teams');
 const { log } = require('../../log');
@@ -51,8 +51,8 @@ function gameEmbed(game) {
     );
   if (waitingReady(game)) {
     embed.setColor(0xf2b84b)
-      .setDescription('⏳ **Todos los jugadores tienen que darle a ✅ Listo para empezar.**\nSe juega a **5** rondas. Si llegáis a **4-4**, se gana por **2** de diferencia (6-4, 7-5, 8-6…).')
-      .setFooter({ text: `Listos: ${game.ready.length}/${game.teams.flat().length}` });
+      .setDescription('⏳ **Para empezar, alguien de cada equipo tiene que darle a ✅ Listo.**\nSe juega a **5** rondas. Si llegáis a **4-4**, se gana por **2** de diferencia (6-4, 7-5, 8-6…).')
+      .setFooter({ text: `Equipos listos: ${teamsReady(game).filter(Boolean).length}/2` });
   } else if (game.status === 'abierta') embed.setColor(0xd4d4d8).setFooter({ text: 'Esperando resultado…' });
   if (game.status === 'cancelada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida cancelada' });
   if (game.status === 'anulada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida anulada por el staff' });
@@ -68,7 +68,7 @@ function gameEmbed(game) {
 function gameButtons(game) {
   if (waitingReady(game)) {
     return [new ActionRowBuilder().addComponents(
-      new ButtonBuilder().setCustomId(`game:listo:${game.id}`).setLabel(`Listo (${game.ready.length}/${game.teams.flat().length})`).setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`game:listo:${game.id}`).setLabel(`Listo (${teamsReady(game).filter(Boolean).length}/2)`).setEmoji('✅').setStyle(ButtonStyle.Success),
       new ButtonBuilder().setCustomId(`game:cancelar:${game.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Danger),
     )];
   }
@@ -279,12 +279,12 @@ Con \`/fichas\` reclamas **${bets.DAILY}** gratis al día y ves el ranking.`, fl
     }
 
     if (action === 'listo') {
-      const r = markReady(game, interaction.user.id);
+      const r = markReady(game, interaction.member);
       if (r.error) return interaction.reply({ content: `❌ ${r.error}`, flags: MessageFlags.Ephemeral });
       db.updateGame(game.id, { messageId: interaction.message.id });
       await interaction.update(gamePayload(r.game));
       if (r.started) {
-        await interaction.followUp({ content: `🟢 **¡Todos listos! Empieza la partida #${game.id}.** ${r.game.teams.flat().map((u) => `<@${u}>`).join(' ')}`, allowedMentions: { users: r.game.teams.flat() } });
+        await interaction.followUp({ content: `🟢 **¡Empieza la partida #${game.id}!** ${r.game.teams.flat().map((u) => `<@${u}>`).join(' ')}`, allowedMentions: { users: r.game.teams.flat() } });
       }
       return;
     }

@@ -173,10 +173,12 @@ function gameCard(g) {
 /** Votación del resultado: uno de cada equipo tiene que poner lo mismo. */
 function voteBox(g) {
   if (g.status === 'abierta' && g.waiting) {
-    const total = g.teams.flat().length;
-    const meIn = g.teams.flat().some((x) => x.id === state.me?.user.id);
-    const button = meIn && !g.ready.includes(state.me.user.id) ? `<button class="btn main sm" data-ready="${g.id}">✅ Listo</button>` : '';
-    return `<div class="vote"><span>⏳ Para empezar, todos tienen que darle a <b>Listo</b> (${g.ready.length}/${total})</span>${button}</div>`;
+    const meId = state.me?.user.id;
+    const myTeam = g.teams.findIndex((t) => t.some((x) => x.id === meId));
+    const adminCreator = g.creatorId === meId && state.me?.isStaff;
+    const can = adminCreator || (myTeam >= 0 && !g.teamsReady[myTeam]);
+    const button = can ? `<button class="btn main sm" data-ready="${g.id}">✅ Listo</button>` : '';
+    return `<div class="vote"><span>⏳ Para empezar, alguien de cada equipo tiene que darle a <b>Listo</b> (${g.teamsReady.filter(Boolean).length}/2)</span>${button}</div>`;
   }
   if (g.status !== 'abierta' || !g.voted) return '';
   if (g.dispute) {

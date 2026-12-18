@@ -2,7 +2,7 @@
 const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = require('discord.js');
 const db = require('../db');
 const { isCrown, canOpenSettings, isJefe } = require('../permissions');
-const { setResult, voidGame, scoreProblem, waitingReady, markReady, NOT_STARTED } = require('../games');
+const { setResult, voidGame, scoreProblem, waitingReady, markReady, teamsReady, NOT_STARTED } = require('../games');
 const { syncTop3 } = require('../top3');
 const { log } = require('../log');
 const { sendBackup } = require('../backup');
@@ -127,7 +127,7 @@ async function gameView(guild, g) {
     teams: g.teams.map((t) => t.map((id) => ({ ...names[id], change: g.pointChanges?.[id] ?? null }))),
     mvp: g.mvp ?? [], bets: bets.totals(g),
     voted: [0, 1].map((t) => Boolean(g.reports?.[t])),
-    waiting: waitingReady(g), ready: Array.isArray(g.ready) ? g.ready : [],
+    waiting: waitingReady(g), ready: Array.isArray(g.ready) ? g.ready : [], teamsReady: teamsReady(g), creatorId: g.creatorId,
     dispute: g.status === 'abierta' && g.dispute ? [0, 1].map((t) => (g.reports?.[t] ? { by: names[g.reports[t].by]?.name ?? null, r1: g.reports[t].r1, r2: g.reports[t].r2 } : null)) : null,
   };
 }
@@ -281,17 +281,17 @@ const MEMBER_ACTIONS = {
   async gameReady({ guild, member }, { gameId }) {
     const g = db.getGame(gameId);
     if (!g || g.guildId !== guild.id) fail(404, 'Esa partida no existe.');
-    const r = markReady(g, member.id);
+    const r = markReady(g, member);
     if (r.error) fail(400, r.error);
     const game = require('../commands/partidas/game');
     const msg = await game.gameMessage(guild, r.game);
     await msg?.edit(game.gamePayload(r.game)).catch(() => {});
     if (r.started) {
       const channel = guild.channels.cache.get(r.game.channelId);
-      await channel?.send({ content: `🟢 **¡Todos listos! Empieza la partida #${g.id}.** ${r.game.teams.flat().map((u) => `<@${u}>`).join(' ')}`, allowedMentions: { users: r.game.teams.flat() } }).catch(() => {});
-      return { ok: '¡Todos listos! La partida empieza.' };
+      await channel?.send({ content: `🟢 **¡Empieza la partida #${g.id}!** ${r.game.teams.flat().map((u) => `<@${u}>`).join(' ')}`, allowedMentions: { users: r.game.teams.flat() } }).catch(() => {});
+      return { ok: '¡Listos! La partida empieza.' };
     }
-    return { ok: `Listo. Faltan ${r.game.teams.flat().length - r.game.ready.length} jugador(es).` };
+    return { ok: 'Listo. Falta que le dé alguien del otro equipo.' };
   },
 
   /** Subir un resultado de torneo (queda pendiente hasta que lo apruebe el staff). */
