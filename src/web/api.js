@@ -85,6 +85,7 @@ async function leaderboard({ guild }) {
     season: { number: season.number, startedAt: season.startedAt, endsAt: db.getConfig(guild.id).seasonsAuto ? hall.seasonEndsAt() : null },
     weekly: lastWeekly ? { ...(await who(guild, lastWeekly.userId)), points: lastWeekly.points, at: lastWeekly.at } : null,
     top3: db.getTop3Holders(guild.id),
+    prizes: db.getConfig(guild.id).prizes ?? [],
   };
 }
 

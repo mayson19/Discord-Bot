@@ -131,12 +131,22 @@ function notMemberView() {
   </div></div>`;
 }
 
-function podium(rows) {
+/** Podio del 1º al 3º. Los puestos sin nadie salen como «Libre»; prizes = premio de cada puesto (5€, 3€, 2€). */
+function podium(rows, prizes = []) {
   const colors = ['#f2b84b', '#4d8dff', '#ff3d9a'];
   const order = [1, 0, 2];
+  const prize = (i) => (prizes[i] ? `<div class="prize">💶 ${esc(prizes[i])}</div>` : '');
   return `<div class="podium">${order.map((i) => {
     const r = rows[i];
-    if (!r) return '<div></div>';
+    if (!r) {
+      return `<a class="pod p${i + 1} free" href="#/partidas">
+      <div class="star">${star(i + 1, colors[i])}</div>
+      <span class="noav">?</span>
+      <div class="name">Libre</div>
+      <div class="user">¡Juega y ocupa este puesto!</div>
+      ${prize(i)}
+    </a>`;
+    }
     return `<a class="pod p${i + 1}" href="#/perfil/${r.id}">
       <div class="star">${star(i + 1, colors[i])}</div>
       ${av(r)}
@@ -144,6 +154,7 @@ function podium(rows) {
       <div class="user">@${esc(r.username ?? '')}</div>
       <div class="pts">${fmt(r.points)} pts</div>
       <div class="rec">${r.wins}V · ${r.losses}D${r.streak >= 3 ? ` · 🔥${r.streak}` : ''}</div>
+      ${prize(i)}
     </a>`;
   }).join('')}</div>`;
 }
@@ -242,7 +253,7 @@ async function homeView() {
         <div class="stats"><span>🎮 <b>${fmt(lb.games)}</b> partidas</span><span>👥 <b>${fmt(lb.rows.length)}</b> jugadores</span>${lb.season.endsAt ? `<span>⏳ Acaba <b>${until(lb.season.endsAt)}</b></span>` : ''}</div>
         ${m.guild.icon || m.bot.avatar ? `<img class="bot" src="${esc(m.guild.icon || m.bot.avatar)}" alt="">` : ''}
       </section>
-      <section class="card"><h2>🏆 Top de la temporada <a href="#/tabla">Ver tabla →</a></h2>${lb.rows.length ? podium(lb.rows) : '<div class="empty">Todavía no hay nadie en la tabla.</div>'}</section>
+      <section class="card"><h2>🏆 Top de la temporada <a href="#/tabla">Ver tabla →</a></h2>${podium(lb.rows, lb.prizes)}</section>
       <section><h2 style="font-size:19px;margin:6px 0 14px;display:flex;justify-content:space-between">Últimas partidas <a class="see" href="#/partidas">Ver todas</a></h2>
         <div class="games">${games.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div></section>
     </div>
@@ -273,11 +284,13 @@ async function tableView(mode = 'puntos') {
   const meId = state.me.user.id;
   let rows;
   let title;
+  let prizes = [];
   if (mode === 'fichas') {
     rows = (await get('/api/chips')).map((r) => ({ ...r, value: r.balance, unit: COIN, points: r.balance, wins: 0, losses: 0 }));
     title = 'Los más ricos en fichas';
   } else {
     const lb = await get('/api/leaderboard');
+    if (mode === 'puntos') prizes = lb.prizes ?? [];
     rows = lb.rows.map((r) => ({ ...r, value: mode === 'semana' ? r.week : r.points }));
     if (mode === 'semana') rows = rows.filter((r) => r.week !== 0).sort((a, b) => b.week - a.week).map((r, i) => ({ ...r, pos: i + 1, points: r.week }));
     title = mode === 'semana' ? 'Puntos ganados en los últimos 7 días' : `Temporada ${lb.season.number}`;
@@ -288,7 +301,8 @@ async function tableView(mode = 'puntos') {
   $('#main').innerHTML = `${header()}
     <h1 class="title">🏆 Leaderboard</h1><p class="sub">${esc(title)}</p>
     <div class="tabs">${[['puntos', 'Temporada'], ['semana', 'Esta semana'], ['fichas', 'Fichas']].map(([k, l]) => `<button data-t="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${rows.length ? podium(rows) : '<div class="empty">Todavía no hay nadie aquí.</div>'}
+    ${podium(rows, prizes)}
+    ${rows.length ? '' : `<div class="card cta"><div><b>${mode === 'semana' ? 'Nadie ha ganado puntos estos 7 días' : mode === 'fichas' ? 'Nadie tiene fichas todavía' : 'Todavía nadie tiene puntos esta temporada'}</b><small>Crea una partida y entra en el podio${prizes.length ? ': el 1º se lleva ' + esc(prizes[0]) : ''}.</small></div><a class="btn main" href="#/partidas">🎮 Crear partida</a></div>`}
     <div class="rows">${rows.slice(3).map((r) => row(r, max, extra(r), meId)).join('')}</div>
     ${mine && mine.pos > 3 ? `<div class="sticky-me">${row(mine, max, '', meId)}</div>` : ''}`;
   $$('.tabs button').forEach((b) => { b.onclick = () => tableView(b.dataset.t).catch(showError); });
