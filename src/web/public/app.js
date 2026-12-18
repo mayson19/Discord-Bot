@@ -522,7 +522,8 @@ const ADMIN_TABS = {
         <div class="form">
           <label class="f">Canal<select class="in" id="ac">${opt(d.channels, d.config.gamesChannel)}</select></label>
           <label class="f">Título<input class="in" id="at" maxlength="256" placeholder="Ej: 🏆 ¡Torneo este sábado!"></label>
-          <label class="f">Texto<textarea class="in" id="ax" maxlength="4000" rows="5" placeholder="**negrita**, *cursiva*, __subrayado__, ~~tachado~~"></textarea></label>
+          <label class="f">Texto <small>Pega fotos con Ctrl+V (o arrástralas) donde quieras que salgan</small><textarea class="in" id="ax" maxlength="4000" rows="6" placeholder="**negrita**, *cursiva*, __subrayado__, ~~tachado~~"></textarea></label>
+          <div class="photos"><div class="pstrip" id="apics"></div><label class="btn sm pick">📷 Añadir foto<input type="file" id="afile" accept="image/png,image/jpeg,image/gif,image/webp" multiple hidden></label><small id="asize"></small></div>
           <div class="f"><span>Color</span><div class="swatches">${COLORS.map((c) => `<button type="button" class="sw" data-col="${c}" style="background:${c}" aria-label="Color ${c}"></button>`).join('')}<input class="in" type="color" id="acol" value="#e8c66a" aria-label="Otro color"></div></div>
           <div class="f"><span>Datos destacados <small>Salen en cajitas, como «📅 Cuándo: sábado»</small></span><div id="afl"></div><button type="button" class="btn sm" id="afadd">+ Añadir dato</button></div>
           <label class="f">Imagen grande <small>Enlace https de una imagen o GIF (opcional)</small><input class="in" id="aimg" placeholder="https://…/imagen.png"></label>
@@ -549,6 +550,64 @@ const ADMIN_TABS = {
       .replace(/\*([^*]+)\*/g, '<i>$1</i>').replace(/~~([^~]+)~~/g, '<s>$1</s>')
       .replace(/`([^`]+)`/g, '<code>$1</code>').replace(/\n/g, '<br>');
     let color = '#e8c66a';
+    let pics = []; // { id, type, data (base64), url (para verla), size }
+    let nextPic = 1;
+    const MAX_PICS = 6;
+    const MAX_TOTAL = 9 * 1024 * 1024;
+    const kb = (n) => (n > 1024 * 1024 ? `${(n / 1024 / 1024).toFixed(1)} MB` : `${Math.round(n / 1024)} KB`);
+    const toBase64 = (blob) => new Promise((ok, ko) => { const r = new FileReader(); r.onload = () => ok(String(r.result).split(',')[1]); r.onerror = ko; r.readAsDataURL(blob); });
+    // Fotos grandes: se reducen a 1600 px para que pesen poco. Los GIF se dejan tal cual (si no, perderían la animación).
+    const shrink = async (file) => {
+      if (file.type === 'image/gif') return file;
+      const bmp = await createImageBitmap(file).catch(() => null);
+      if (!bmp) throw new Error('No se puede leer esa imagen.');
+      const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+      if (k === 1 && file.size < 1.5 * 1024 * 1024) return file;
+      const c = document.createElement('canvas');
+      c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+      c.getContext('2d').drawImage(bmp, 0, 0, c.width, c.height);
+      const webp = await new Promise((ok) => c.toBlob(ok, 'image/webp', 0.88));
+      return webp && webp.type === 'image/webp' ? webp : new Promise((ok) => c.toBlob(ok, 'image/jpeg', 0.88));
+    };
+    const insertAtCursor = (ta, txt) => {
+      const a = ta.selectionStart ?? ta.value.length, b = ta.selectionEnd ?? a;
+      const before = ta.value.slice(0, a), after = ta.value.slice(b);
+      const pre = before && !before.endsWith('\n') ? '\n' : '';
+      const post = after.startsWith('\n') ? '' : '\n';
+      ta.value = before + pre + txt + post + after;
+      const pos = (before + pre + txt + post).length;
+      ta.setSelectionRange(pos, pos);
+    };
+    const addPics = async (list) => {
+      const ta = $('#ax', el);
+      for (const file of list) {
+        if (!/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { toast('Solo fotos PNG, JPG, GIF o WEBP.', true); continue; }
+        if (pics.length >= MAX_PICS) { toast(`Máximo ${MAX_PICS} fotos por anuncio.`, true); break; }
+        try {
+          const blob = await shrink(file);
+          const used = pics.reduce((n, x) => n + x.size, 0);
+          if (blob.size > 8 * 1024 * 1024 || used + blob.size > MAX_TOTAL) { toast('Esa foto pesa demasiado (máximo 9 MB entre todas).', true); continue; }
+          const id = nextPic++;
+          pics.push({ id, type: blob.type, data: await toBase64(blob), url: URL.createObjectURL(blob), size: blob.size });
+          insertAtCursor(ta, `[foto ${id}]`);
+        } catch (e) { toast(e.message || 'No se puede leer esa imagen.', true); }
+      }
+      drawPics(); draw();
+    };
+    const removePic = (id) => {
+      const p = pics.find((x) => x.id === id);
+      if (p) URL.revokeObjectURL(p.url);
+      pics = pics.filter((x) => x.id !== id);
+      const ta = $('#ax', el);
+      ta.value = ta.value.replace(new RegExp(`\\n?\\[foto ${id}\\]\\n?`, 'g'), '\n').replace(/^\n+/, '');
+      drawPics(); draw();
+    };
+    const drawPics = () => {
+      $('#apics', el).innerHTML = pics.map((p) => `<div class="pic"><img src="${p.url}" alt=""><span>foto ${p.id}</span><button type="button" data-rm="${p.id}" aria-label="Quitar foto ${p.id}">✕</button></div>`).join('');
+      $$('[data-rm]', el).forEach((b) => { b.onclick = () => removePic(Number(b.dataset.rm)); });
+      const used = pics.reduce((n, x) => n + x.size, 0);
+      $('#asize', el).textContent = pics.length ? `${pics.length}/${MAX_PICS} fotos · ${kb(used)} de 9 MB` : '';
+    };
     const fieldRow = (n = '', v = '') => {
       const row = document.createElement('div');
       row.className = 'frow';
@@ -564,7 +623,15 @@ const ADMIN_TABS = {
       mention: $('#amen', el).value, roleId: $('#arole', el).value, image: $('#aimg', el).value.trim(),
       thumb: $('#athumb', el).checked, author: $('#aauth', el).checked, fields: fields(),
       button: { label: $('#abl', el).value, url: $('#abu', el).value.trim() }, reactions: reacts(),
+      images: pics.map(({ id, type, data }) => ({ id, type, data })),
     });
+    // Texto con [foto N] → trozos de texto y fotos, en orden
+    const pieces = (text) => text.split(/(\[foto \d{1,2}\])/).map((part) => {
+      const m = part.match(/^\[foto (\d{1,2})\]$/);
+      const p = m && pics.find((x) => x.id === Number(m[1]));
+      if (p) return `<img class="dc-img" src="${p.url}" alt="">`;
+      return part.trim() ? `<div class="dc-desc">${dcmd(part.trim())}</div>` : '';
+    }).join('') + pics.filter((p) => !text.includes(`[foto ${p.id}]`)).map((p) => `<img class="dc-img" src="${p.url}" alt="">`).join('');
     const draw = () => {
       const b = body();
       $('#arolew', el).hidden = b.mention !== 'role';
@@ -579,7 +646,7 @@ const ADMIN_TABS = {
         <div class="dc-embed" style="border-color:${esc(color)}"><div class="dc-main">
           ${b.author ? `<div class="dc-author">${g.icon ? `<img src="${esc(g.icon)}" alt="">` : ''}${esc(g.name)}</div>` : ''}
           ${b.title ? `<div class="dc-title">${dcmd(b.title)}</div>` : ''}
-          ${b.text ? `<div class="dc-desc">${dcmd(b.text)}</div>` : ''}
+          ${pieces(b.text)}
           ${b.fields.length ? `<div class="dc-fields">${b.fields.map((f) => `<div><b>${dcmd(f.name)}</b><span>${dcmd(f.value)}</span></div>`).join('')}</div>` : ''}
           ${img}
           <div class="dc-foot">Publicado por ${esc(state.me.user.name)} · hoy</div></div>
@@ -590,6 +657,7 @@ const ADMIN_TABS = {
     };
     const apply = (k) => {
       const t = TEMPLATES[k];
+      pics.forEach((p) => URL.revokeObjectURL(p.url)); pics = []; drawPics();
       color = t.color; $('#acol', el).value = t.color;
       $('#at', el).value = t.title; $('#ax', el).value = t.text;
       $('#afl', el).innerHTML = ''; t.fields.forEach(([n, v]) => fieldRow(n, v));
@@ -601,6 +669,19 @@ const ADMIN_TABS = {
     $$('.sw', el).forEach((s) => { s.onclick = () => { color = s.dataset.col; $('#acol', el).value = color; draw(); }; });
     $('#acol', el).oninput = (e) => { color = e.target.value; draw(); };
     $('#afadd', el).onclick = () => { if ($$('#afl .frow', el).length < 6) fieldRow(); };
+    const ta = $('#ax', el);
+    ta.addEventListener('paste', (e) => {
+      const files = [...(e.clipboardData?.items ?? [])].filter((i) => i.kind === 'file' && i.type.startsWith('image/')).map((i) => i.getAsFile()).filter(Boolean);
+      if (files.length) { e.preventDefault(); addPics(files); }
+    });
+    ta.addEventListener('dragover', (e) => { if ([...(e.dataTransfer?.types ?? [])].includes('Files')) { e.preventDefault(); ta.classList.add('drop'); } });
+    ta.addEventListener('dragleave', () => ta.classList.remove('drop'));
+    ta.addEventListener('drop', (e) => {
+      const files = [...(e.dataTransfer?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+      ta.classList.remove('drop');
+      if (files.length) { e.preventDefault(); ta.focus(); addPics(files); }
+    });
+    $('#afile', el).onchange = (e) => { addPics([...e.target.files]); e.target.value = ''; };
     $$('input, textarea, select', el).forEach((i) => { i.addEventListener('input', draw); i.addEventListener('change', draw); });
     apply('blanco');
 

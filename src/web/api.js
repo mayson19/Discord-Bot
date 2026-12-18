@@ -1,5 +1,5 @@
 // API del panel web. Todo pasa por aquí: lo que se ve (tabla, perfiles, partidas…) y lo que puede cambiar la corona.
-const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle } = require('discord.js');
+const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = require('discord.js');
 const db = require('../db');
 const { isCrown, canOpenSettings, isJefe } = require('../permissions');
 const { setResult, voidGame } = require('../games');
@@ -409,13 +409,12 @@ const ACTIONS = {
     return { ok: 'Copia restaurada.', warn: await syncTop3(guild) };
   },
   async announce({ guild, member }, body) {
-    const { channelId, title, text, color, mention, roleId, image, thumb, author, fields, button, reactions } = body ?? {};
+    const { channelId, title, text, color, mention, roleId, image, thumb, author, fields, button, reactions, images } = body ?? {};
     const channel = guild.channels.cache.get(channelId);
     if (!channel || channel.type !== ChannelType.GuildText) fail(400, 'Elige un canal de texto.');
     const str = (v, max) => String(v ?? '').trim().slice(0, max);
     const t = str(title, 256);
     const x = str(text, 4000);
-    if (!t && !x) fail(400, 'Escribe un título o un texto.');
     const https = (v, what) => {
       const u = str(v, 1000);
       if (!u) return null;
@@ -424,20 +423,66 @@ const ACTIONS = {
       if (url.protocol !== 'https:') fail(400, `${what}: tiene que empezar por https://`);
       return url.href;
     };
-    const embed = new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(color ?? '') ? parseInt(color.slice(1), 16) : 0xe8c66a).setTimestamp();
-    if (t) embed.setTitle(t);
-    if (x) embed.setDescription(x);
-    const icon = guild.iconURL({ size: 256 }) ?? undefined;
-    if (author !== false) embed.setAuthor({ name: guild.name, iconURL: icon });
-    if (thumb && icon) embed.setThumbnail(icon);
+    const hex = /^#[0-9a-f]{6}$/i.test(color ?? '') ? parseInt(color.slice(1), 16) : 0xe8c66a;
+
+    // Fotos pegadas: se marcan en el texto como [foto 1], [foto 2]…
+    const files = [];
+    const photo = new Map(); // id -> nombre del archivo adjunto
+    let total = 0;
+    for (const im of (Array.isArray(images) ? images : []).slice(0, 6)) {
+      const id = Number(im?.id);
+      const ext = { 'image/png': 'png', 'image/jpeg': 'jpg', 'image/gif': 'gif', 'image/webp': 'webp' }[im?.type];
+      if (!Number.isInteger(id) || id < 1 || id > 99 || !ext || typeof im.data !== 'string') fail(400, 'Una de las fotos no es válida.');
+      const buf = Buffer.from(im.data, 'base64');
+      const magic = buf.subarray(0, 12).toString('latin1');
+      const real = magic.startsWith('\x89PNG') ? 'png' : magic.startsWith('\xff\xd8\xff') ? 'jpg' : magic.startsWith('GIF8') ? 'gif' : magic.startsWith('RIFF') && magic.slice(8, 12) === 'WEBP' ? 'webp' : null;
+      if (real !== ext) fail(400, 'Una de las fotos no es una imagen.');
+      total += buf.length;
+      if (buf.length > 8 * 1024 * 1024 || total > 9 * 1024 * 1024) fail(400, 'Las fotos pesan demasiado (máximo 9 MB entre todas).');
+      const name = `foto${id}.${ext}`;
+      files.push(new AttachmentBuilder(buf, { name }));
+      photo.set(id, name);
+    }
+
+    // El texto se corta en cada foto: texto, foto, texto, foto…
+    const parts = [{ text: '', img: null }];
+    for (const piece of x.split(/(\[foto \d{1,2}\])/)) {
+      const m = piece.match(/^\[foto (\d{1,2})\]$/);
+      if (m && photo.has(Number(m[1]))) {
+        parts.at(-1).img = `attachment://${photo.get(Number(m[1]))}`;
+        photo.delete(Number(m[1]));
+        parts.push({ text: '', img: null });
+      } else {
+        parts.at(-1).text += piece;
+      }
+    }
+    // Fotos sin marca y la imagen por enlace: al final (en el último bloque si aún no tiene foto)
+    const tail = (url) => { if (parts.at(-1).img) parts.push({ text: '', img: url }); else parts.at(-1).img = url; };
+    for (const name of photo.values()) tail(`attachment://${name}`);
     const img = https(image, 'Imagen');
-    if (img) embed.setImage(img);
+    if (img) tail(img);
+    const blocks = parts.map((b) => ({ text: b.text.trim(), img: b.img })).filter((b, i) => i === 0 || b.text || b.img);
+
+    const embeds = blocks.map((b) => {
+      const e = new EmbedBuilder().setColor(hex);
+      if (b.text) e.setDescription(b.text);
+      if (b.img) e.setImage(b.img);
+      return e;
+    });
+    if (embeds.length > 10) fail(400, 'Demasiadas fotos y trozos de texto (máximo 10 bloques).');
+    const first = embeds[0];
+    const last = embeds.at(-1);
+    if (t) first.setTitle(t);
+    const icon = guild.iconURL({ size: 256 }) ?? undefined;
+    if (author !== false) first.setAuthor({ name: guild.name, iconURL: icon });
+    if (thumb && icon) first.setThumbnail(icon);
     const list = (Array.isArray(fields) ? fields : []).slice(0, 6)
       .map((f) => ({ name: str(f?.name, 256), value: str(f?.value, 1024), inline: f?.inline !== false }))
       .filter((f) => f.name || f.value)
       .map((f) => ({ name: f.name || '\u200b', value: f.value || '\u200b', inline: f.inline }));
-    if (list.length) embed.addFields(list);
-    embed.setFooter({ text: `Publicado por ${member.displayName}` });
+    if (list.length) last.addFields(list);
+    last.setFooter({ text: `Publicado por ${member.displayName}` }).setTimestamp();
+    if (!t && !x.replace(/\[foto \d{1,2}\]/g, '').trim() && !files.length) fail(400, 'Escribe un título o un texto.');
 
     const components = [];
     const bLabel = str(button?.label, 80);
@@ -466,13 +511,13 @@ const ACTIONS = {
 
     let msg;
     try {
-      msg = await channel.send({ content, embeds: [embed], components, allowedMentions });
+      msg = await channel.send({ content, embeds, components, allowedMentions, files });
     } catch (e) {
       fail(400, `Discord no lo ha aceptado: ${e.message}`);
     }
     const failed = [];
     for (const e of emojis) await msg.react(e).catch(() => failed.push(e));
-    log(guild, { title: '📣 Anuncio publicado desde la web', text: `En <#${channel.id}>: ${t || x.slice(0, 80)}`, user: member });
+    log(guild, { title: '📣 Anuncio publicado desde la web', text: `En <#${channel.id}>: ${t || x.slice(0, 80)}${files.length ? ` · ${files.length} foto(s)` : ''}`, user: member });
     return { ok: `Publicado en #${channel.name}.`, warn: failed.length ? `No he podido poner estas reacciones: ${failed.join(' ')}` : undefined };
   },
   async zoneClose({ guild, member }, { zoneId }) {
