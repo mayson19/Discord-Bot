@@ -335,3 +335,11 @@ select.in option { background: #2a0f12; }
   .card, .row, .game, .pod, .mini a { background: rgba(74, 28, 33, .9); }
 }
 .hero > * { position: relative; z-index: 1; } .hero > .bot { position: absolute; }
+
+/* Votación del resultado */
+.vote { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; margin-top: 12px; padding: 10px 12px; border-radius: 12px; font-size: 13px; color: var(--muted); background: rgba(255, 236, 232, .06); border: 1px solid rgba(255, 225, 218, .1); }
+.vote.bad { color: #ffd0cc; background: rgba(255, 107, 107, .12); border-color: rgba(255, 107, 107, .35); }
+.vote b { color: var(--text); }
+h2.sec { font-size: 19px; margin: 6px 0 14px; }
+.games + h2.sec { margin-top: 28px; }
+.form .f small { display: block; color: var(--dim); font-size: 12px; margin: 2px 0 6px; }

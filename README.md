@@ -111,6 +111,7 @@ Todo se guarda en `data/db.json`.
 El bot sirve su propia web (por ejemplo `https://bot.droppilotcalc.com`):
 
 - Se entra con Discord. Si estás en el servidor ves la tabla (temporada, semana y fichas), las partidas, las temporadas, tu perfil con logros y tus fichas. Si no estás, sale un aviso.
+- Cualquier miembro puede **crear partidas** desde la web (tiene que jugarla él; si en `/settings` hay roles en «Crean partidas», solo esos) y **votar el resultado**: uno de cada equipo pone el marcador. Si los dos ponen lo mismo, cuenta al momento y se publica en Discord. Si no coincide (por ejemplo, los dos dicen que han ganado), la partida queda **en disputa** y la corona elige en el panel qué resultado vale o lo pone a mano.
 - Si eres el dueño del servidor o tienes el rol de corona, sale además **🛡️ Administración**: cambiar puntos y fichas, quitar o reiniciar jugadores, crear, cerrar, anular o cancelar partidas, todos los ajustes de `/settings`, temporadas y MVP de la semana, roles y canales, anuncios, categorías privadas, copias de seguridad y el registro de lo último que ha pasado. Todo se aplica al momento en Discord.
 
 Para activarla (una vez, en el servidor):

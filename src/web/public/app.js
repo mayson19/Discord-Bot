@@ -45,9 +45,9 @@ async function call(path, opts = {}) {
   return data;
 }
 const get = (p) => call(p);
-async function act(action, body = {}) {
+async function act(action, body = {}, base = '/api/admin/do') {
   try {
-    const r = await call(`/api/admin/do/${action}`, { method: 'POST', body: JSON.stringify(body) });
+    const r = await call(`${base}/${action}`, { method: 'POST', body: JSON.stringify(body) });
     toast(`✅ ${r.ok}${r.warn ? `\n⚠️ ${r.warn.replace(/\*\*/g, '')}` : ''}`, !!r.warn);
     return r;
   } catch (e) {
@@ -55,6 +55,9 @@ async function act(action, body = {}) {
     throw e;
   }
 }
+
+/** Lo que puede hacer cualquier miembro (crear partidas y votar resultados). */
+const actMe = (action, body) => act(action, body, '/api/do');
 
 let toastTimer;
 function toast(text, err = false) {
@@ -159,7 +162,65 @@ function gameCard(g) {
   const p = (x) => `<div class="p">${av(x)}<span class="${w >= 0 && g.teams[w].includes(x) ? 'win' : ''}">${esc(x.name)}</span>${x.change != null && g.status === 'terminada' ? `<span class="ch">${signed(x.change)}</span>` : ''}${g.mvp.includes(x.id) ? ' ⭐' : ''}</div>`;
   const label = { abierta: '🟢 En juego', terminada: '✅ Terminada', anulada: '🚫 Anulada', cancelada: '✖ Cancelada' }[g.status];
   return `<div class="game"><div class="gh"><span>#${g.id} · ${g.format}s${g.mode === 'equilibrado' ? ' · ⚖️' : ''}</span><span>${label} · ${ago(g.finishedAt ?? g.createdAt)}</span></div>
-    <div class="teams"><div class="t">${g.teams[0].map(p).join('')}</div><div class="score">${g.result ? `${g.result[0]} - ${g.result[1]}` : 'vs'}</div><div class="t">${g.teams[1].map(p).join('')}</div></div></div>`;
+    <div class="teams"><div class="t">${g.teams[0].map(p).join('')}</div><div class="score">${g.result ? `${g.result[0]} - ${g.result[1]}` : 'vs'}</div><div class="t">${g.teams[1].map(p).join('')}</div></div>${voteBox(g)}</div>`;
+}
+
+/** Votación del resultado: uno de cada equipo tiene que poner lo mismo. */
+function voteBox(g) {
+  if (g.status !== 'abierta' || !g.voted) return '';
+  if (g.dispute) {
+    const say = (r, i) => (r ? `Equipo ${i + 1}${r.by ? ` (${esc(r.by)})` : ''} dice <b>${r.r1} - ${r.r2}</b>` : '');
+    return `<div class="vote bad"><span>⚠️ <b>En disputa.</b> ${g.dispute.map(say).filter(Boolean).join(' · ')}. El resultado lo pone un admin.</span></div>`;
+  }
+  const meId = state.me?.user.id;
+  const myTeam = g.teams.findIndex((t) => t.some((x) => x.id === meId));
+  const info = g.voted.some(Boolean) ? `🗳️ ${g.voted.map((v, i) => (v ? `Equipo ${i + 1} ya votó` : `falta el equipo ${i + 1}`)).join(' · ')}` : '🗳️ Cuando acabéis, uno de cada equipo pone el resultado.';
+  const button = myTeam >= 0 && !g.voted[myTeam] ? `<button class="btn main sm" data-report="${g.id}">Poner resultado</button>` : '';
+  return `<div class="vote"><span>${info}</span>${button}</div>`;
+}
+
+/** Ventana para votar el resultado de una partida. */
+function reportBox(g) {
+  const meId = state.me.user.id;
+  const myTeam = g.teams.findIndex((t) => t.some((x) => x.id === meId));
+  const names = (t) => g.teams[t].map((x) => esc(x.name)).join(', ');
+  const m = $('#modal');
+  m.innerHTML = `<div class="modal-box"><h3>Resultado de la partida #${g.id}</h3>
+    <p class="sub">Pon las rondas de cada equipo. Alguien del otro equipo tiene que poner <b>lo mismo</b>; si no coincide, la partida queda en disputa y lo decide un admin.</p>
+    <div class="form two"><label class="f">Equipo 1${myTeam === 0 ? ' (el tuyo)' : ''}<small>${names(0)}</small><input class="in" type="number" min="0" max="999" id="rr1"></label>
+    <label class="f">Equipo 2${myTeam === 1 ? ' (el tuyo)' : ''}<small>${names(1)}</small><input class="in" type="number" min="0" max="999" id="rr2"></label></div>
+    <div class="btns"><button class="btn main" data-ok>Enviar</button><button class="btn" data-no>Cancelar</button></div></div>`;
+  m.hidden = false;
+  const close = () => { m.hidden = true; m.innerHTML = ''; };
+  $('[data-no]', m).onclick = close;
+  $('#rr1', m).focus();
+  $('[data-ok]', m).onclick = () => {
+    const r1 = $('#rr1', m).value;
+    const r2 = $('#rr2', m).value;
+    if (r1 === '' || r2 === '') return toast('Pon el resultado de los dos equipos.', true);
+    actMe('gameReport', { gameId: g.id, r1: Number(r1), r2: Number(r2) }).then(() => { close(); reload(); }, () => {});
+  };
+}
+
+/** Engancha los botones «Poner resultado» de una lista de partidas. */
+function bindReports(root, games) {
+  $$('[data-report]', root).forEach((b) => { b.onclick = () => reportBox(games.find((g) => g.id === Number(b.dataset.report))); });
+}
+
+/** Formulario para crear una partida (miembros y admins). */
+function createGameForm(el, { addMe, onCreate }) {
+  el.innerHTML = `<div class="form two"><label class="f">Formato<select class="in" id="gf">${[2, 4, 6, 8, 10].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}s · ${n / 2} vs ${n / 2}</option>`).join('')}</select></label>
+    <label class="f">Equipos<select class="in" id="gm"><option value="aleatorio">🎲 Aleatorios</option><option value="equilibrado">⚖️ Equilibrados por puntos</option></select></label></div>
+    <div id="gs" style="margin-top:14px"></div><div class="picked" id="gp" style="margin:12px 0"></div><button class="btn main" id="gc">Crear partida</button>`;
+  let players = addMe ? [{ id: state.me.user.id, name: state.me.member.name, me: true }] : [];
+  const draw = () => {
+    $('#gp', el).innerHTML = `${players.map((m) => `<span data-id="${m.id}">${esc(m.name)}${m.me ? ' (tú)' : ' ✕'}</span>`).join('')}<small class="sub" style="margin:6px">${players.length}/${$('#gf', el).value}</small>`;
+    $$('#gp span', el).forEach((sp) => { sp.onclick = () => { players = players.filter((x) => x.me || x.id !== sp.dataset.id); draw(); }; });
+  };
+  draw();
+  $('#gf', el).onchange = draw;
+  memberSearch($('#gs', el), (m) => { if (!players.some((x) => x.id === m.id)) players.push(m); draw(); }, 'Añadir jugador…');
+  $('#gc', el).onclick = () => onCreate({ format: Number($('#gf', el).value), mode: $('#gm', el).value, players: players.map((m) => m.id) }).then(reload, () => {});
 }
 
 async function homeView() {
@@ -204,6 +265,7 @@ async function homeView() {
       </div>
     </div>
   </div>`;
+  bindReports($("#main"), games);
 }
 
 async function tableView(mode = 'puntos') {
@@ -233,8 +295,15 @@ async function tableView(mode = 'puntos') {
 
 async function gamesView() {
   const games = await get('/api/games?limit=60');
-  $('#main').innerHTML = `${header()}<h1 class="title">🎮 Partidas</h1><p class="sub">Las últimas ${games.length} partidas del servidor</p>
-    <div class="games">${games.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div>`;
+  const meId = state.me.user.id;
+  const mine = games.filter((g) => g.status === 'abierta' && g.teams.flat().some((x) => x.id === meId));
+  const rest = games.filter((g) => !mine.includes(g));
+  $('#main').innerHTML = `${header()}<h1 class="title">🎮 Partidas</h1><p class="sub">Crea una partida, y cuando acabéis, uno de cada equipo pone el resultado. Si los dos ponen lo mismo, cuenta al momento.</p>
+    ${mine.length ? `<h2 class="sec">🟢 Tus partidas abiertas</h2><div class="games">${mine.map(gameCard).join('')}</div>` : ''}
+    ${state.me.canCreate && !mine.length ? '<section class="card" style="margin-bottom:22px"><h2>➕ Crear partida</h2><p class="sub">Se publica en Discord con sus botones, igual que con /game. Tú ya estás dentro.</p><div id="newg"></div></section>' : ''}
+    <h2 class="sec">📜 Últimas partidas</h2><div class="games">${rest.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div>`;
+  if ($('#newg')) createGameForm($('#newg'), { addMe: true, onCreate: (b) => actMe('gameCreate', b) });
+  bindReports($('#main'), games);
 }
 
 async function seasonsView() {
@@ -288,7 +357,7 @@ function memberSearch(container, onPick, placeholder = 'Buscar jugador por nombr
     clearTimeout(timer);
     timer = setTimeout(async () => {
       if (!input.value.trim()) { res.innerHTML = ''; return; }
-      const list = await get(`/api/admin/members?q=${encodeURIComponent(input.value.trim())}`).catch(() => []);
+      const list = await get(`/api/members?q=${encodeURIComponent(input.value.trim())}`).catch(() => []);
       res.innerHTML = list.map((m) => `<button class="li btn" style="text-align:left" data-id="${m.id}">${av(m)}<span class="grow"><b>${esc(m.name)}</b><small>@${esc(m.username)} · ${fmt(m.points)} pts</small></span></button>`).join('') || '<div class="empty">Nadie con ese nombre.</div>';
       $$('button', res).forEach((b) => { b.onclick = () => { onPick(list.find((m) => m.id === b.dataset.id)); input.value = ''; res.innerHTML = ''; }; });
     }, 250);
@@ -323,7 +392,7 @@ const ADMIN_TABS = {
         </div></section>
         <section class="card"><h2>ℹ️ Estado</h2><div class="list">
           <div class="li"><div class="grow">Temporada</div><b>${d.season}</b></div>
-          <div class="li"><div class="grow">Partidas abiertas</div><b>${d.open.length}</b></div>
+          <div class="li"><div class="grow">Partidas abiertas</div><b>${d.open.length}</b></div>${d.open.some((g) => g.dispute) ? `<a class="li" href="#/admin" data-goto="partidas" style="color:var(--red)"><div class="grow">⚠️ Partidas en disputa</div><b>${d.open.filter((g) => g.dispute).length}</b></a>` : ""}
           <div class="li"><div class="grow">Categorías privadas</div><b>${d.zones.length}</b></div>
           <div class="li"><div class="grow">Última copia</div><b>${d.lastBackupAt ? ago(d.lastBackupAt) : '—'}</b></div>
           <div class="li"><div class="grow">Bienvenidas</div><b>${d.membersIntent ? '🟢' : '⚠️ falta el intent'}</b></div>
@@ -365,21 +434,19 @@ const ADMIN_TABS = {
 
   async partidas(el, d) {
     const recent = (await get('/api/games?limit=25')).filter((g) => g.status !== 'abierta');
-    const resultForm = (g) => `<div class="btns" style="margin-top:10px"><input class="in" style="width:80px" type="number" min="0" data-r1="${g.id}" value="${g.result?.[0] ?? ''}" placeholder="T1"><input class="in" style="width:80px" type="number" min="0" data-r2="${g.id}" value="${g.result?.[1] ?? ''}" placeholder="T2">
+    const disputeBtns = (g) => (g.dispute ? `<div class="btns" style="margin-top:10px">${g.dispute.map((r, i) => (r ? `<button class="btn main sm" data-pick="${g.id}:${r.r1}:${r.r2}">Dar por bueno lo del equipo ${i + 1}: ${r.r1} - ${r.r2}</button>` : '')).join('')}</div>` : '');
+    const resultForm = (g) => `${disputeBtns(g)}<div class="btns" style="margin-top:10px"><input class="in" style="width:80px" type="number" min="0" data-r1="${g.id}" value="${g.result?.[0] ?? ''}" placeholder="T1"><input class="in" style="width:80px" type="number" min="0" data-r2="${g.id}" value="${g.result?.[1] ?? ''}" placeholder="T2">
       <button class="btn main sm" data-res="${g.id}">${g.status === 'abierta' ? 'Poner resultado' : g.status === 'anulada' ? 'Restaurar' : 'Corregir'}</button>
       ${g.status === 'abierta' ? `<button class="btn danger sm" data-cancel="${g.id}">Cancelar</button>` : ''}${g.status === 'terminada' ? `<button class="btn danger sm" data-void="${g.id}">Anular</button>` : ''}</div>`;
-    el.innerHTML = `<section class="card"><h2>➕ Crear partida</h2><p class="sub">Se publica en #crear-partida con sus botones, igual que si la creas en Discord.</p>
-        <div class="form two"><label class="f">Formato<select class="in" id="gf">${[2, 4, 6, 8, 10].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}s · ${n / 2} vs ${n / 2}</option>`).join('')}</select></label>
-        <label class="f">Equipos<select class="in" id="gm"><option value="aleatorio">🎲 Aleatorios</option><option value="equilibrado">⚖️ Equilibrados por puntos</option></select></label></div>
-        <div id="gs" style="margin-top:14px"></div><div class="picked" id="gp" style="margin:12px 0"></div><button class="btn main" id="gc">Crear partida</button></section>
-      <h2 style="margin:26px 0 14px">🟢 Abiertas</h2><div class="games">${d.open.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">No hay partidas abiertas.</div>'}</div>
+    const disputes = d.open.filter((g) => g.dispute);
+    const others = d.open.filter((g) => !g.dispute);
+    el.innerHTML = `${disputes.length ? `<h2 style="margin:0 0 14px">⚠️ En disputa (${disputes.length})</h2><p class="sub">Los dos equipos han puesto resultados distintos. Elige cuál vale o pon el correcto a mano.</p><div class="games">${disputes.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('')}</div>` : ''}
+      <section class="card" ${disputes.length ? 'style="margin-top:26px"' : ''}><h2>➕ Crear partida</h2><p class="sub">Se publica en #crear-partida con sus botones, igual que si la creas en Discord.</p><div id="newg"></div></section>
+      <h2 style="margin:26px 0 14px">🟢 Abiertas</h2><div class="games">${others.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">No hay partidas abiertas.</div>'}</div>
       <h2 style="margin:26px 0 14px">📜 Terminadas (corregir o anular)</h2><div class="games">${recent.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">Sin partidas.</div>'}</div>`;
-    const players = [];
-    const draw = () => { $('#gp', el).innerHTML = `${players.map((m, i) => `<span data-i="${i}">${esc(m.name)} ✕</span>`).join('')}<small class="sub" style="margin:6px">${players.length}/${$('#gf', el).value}</small>`; $$('#gp span', el).forEach((s) => { s.onclick = () => { players.splice(Number(s.dataset.i), 1); draw(); }; }); };
-    draw();
-    $('#gf', el).onchange = draw;
-    memberSearch($('#gs', el), (m) => { if (!players.some((x) => x.id === m.id)) players.push(m); draw(); }, 'Añadir jugador…');
-    $('#gc', el).onclick = () => act('gameCreate', { format: Number($('#gf', el).value), mode: $('#gm', el).value, players: players.map((m) => m.id) }).then(reload, () => {});
+    createGameForm($('#newg', el), { addMe: false, onCreate: (b) => act('gameCreate', b) });
+    bindReports(el, d.open);
+    $$('[data-pick]', el).forEach((b) => { b.onclick = () => { const [id, r1, r2] = b.dataset.pick.split(':').map(Number); act('gameResult', { gameId: id, r1, r2 }).then(reload, () => {}); }; });
     $$('[data-res]', el).forEach((b) => { b.onclick = () => act('gameResult', { gameId: Number(b.dataset.res), r1: Number($(`[data-r1="${b.dataset.res}"]`, el).value), r2: Number($(`[data-r2="${b.dataset.res}"]`, el).value) }).then(reload, () => {}); });
     $$('[data-cancel]', el).forEach((b) => { b.onclick = async () => { if (await confirmBox('Cancelar partida', 'Se cancela y se devuelven las fichas apostadas.')) act('gameCancel', { gameId: Number(b.dataset.cancel) }).then(reload, () => {}); }; });
     $$('[data-void]', el).forEach((b) => { b.onclick = async () => { if (await confirmBox('Anular partida', 'Se devuelven los puntos, el bonus del MVP y las fichas, y deja de contar.')) act('gameVoid', { gameId: Number(b.dataset.void) }).then(reload, () => {}); }; });

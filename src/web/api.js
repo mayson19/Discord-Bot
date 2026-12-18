@@ -60,6 +60,7 @@ async function me(ctx) {
     isAdmin: isCrown(member, guild.id),
     isStaff: canOpenSettings(member, guild.id),
     isJefe: isJefe(member, guild.id),
+    canCreate: require('../permissions').canCreateGame(member, guild.id),
     points: pos >= 0 ? ranking[pos][1] : 0,
     position: pos >= 0 ? pos + 1 : null,
     chips: db.chips(guild.id, user.id).balance,
@@ -124,6 +125,8 @@ async function gameView(guild, g) {
     id: g.id, format: g.format, mode: g.mode, status: g.status, result: g.result ?? null, createdAt: g.createdAt, finishedAt: g.finishedAt ?? null,
     teams: g.teams.map((t) => t.map((id) => ({ ...names[id], change: g.pointChanges?.[id] ?? null }))),
     mvp: g.mvp ?? [], bets: bets.totals(g),
+    voted: [0, 1].map((t) => Boolean(g.reports?.[t])),
+    dispute: g.status === 'abierta' && g.dispute ? [0, 1].map((t) => (g.reports?.[t] ? { by: names[g.reports[t].by]?.name ?? null, r1: g.reports[t].r1, r2: g.reports[t].r2 } : null)) : null,
   };
 }
 
@@ -215,6 +218,60 @@ const int = (v, min, max, what) => (Number.isInteger(v) && v >= min && v <= max 
 const fmt = (n) => n.toLocaleString('es-ES');
 
 /** Acciones del panel. Cada una devuelve { ok: 'mensaje' } */
+// ------------------------------------------------------------ Acciones de cualquier miembro
+
+/** Partida abierta en la que ya juega esta persona (para no tener varias a la vez). */
+const openGameOf = (guildId, userId) => db.games(guildId, (g) => g.status === 'abierta' && g.teams.flat().includes(userId))[0] ?? null;
+
+const MEMBER_ACTIONS = {
+  /** Crear una partida: quien la crea tiene que jugarla. */
+  async gameCreate(ctx, body) {
+    if (!require('../permissions').canCreateGame(ctx.member, ctx.guild.id)) fail(403, 'No tienes un rol de los que pueden crear partidas.');
+    const players = ids(body?.players);
+    if (!players.includes(ctx.member.id)) fail(400, 'Tienes que estar tú en la partida.');
+    for (const id of players) {
+      const busy = openGameOf(ctx.guild.id, id);
+      if (busy) fail(400, `${(await who(ctx.guild, id)).name} ya está en la partida #${busy.id}, que sigue abierta.`);
+    }
+    return ACTIONS.gameCreate(ctx, body);
+  },
+
+  /** Votar el resultado: uno de cada equipo. Si coinciden se pone solo; si no, lo decide la corona. */
+  async gameReport({ guild, member }, { gameId, r1, r2 }) {
+    const g = db.getGame(gameId);
+    if (!g || g.guildId !== guild.id) fail(404, 'Esa partida no existe.');
+    if (g.status !== 'abierta') fail(400, 'Esa partida ya está cerrada.');
+    const team = g.teams.findIndex((t) => t.includes(member.id));
+    if (team < 0) fail(403, 'Solo pueden votar los jugadores de la partida.');
+    if (g.dispute) fail(400, 'Esta partida está en disputa: el resultado lo pone un admin.');
+    r1 = int(r1, 0, 999, 'Resultado'); r2 = int(r2, 0, 999, 'Resultado');
+    if (r1 === r2) fail(400, 'No puede haber empate.');
+    const reports = { ...(g.reports ?? {}) };
+    if (reports[team]) fail(400, `Tu equipo ya votó (${reports[team].r1} - ${reports[team].r2}). Falta el otro equipo.`);
+    reports[team] = { by: member.id, r1, r2, at: Date.now() };
+    const other = reports[1 - team];
+    if (!other) {
+      db.updateGame(g.id, { reports });
+      log(guild, { title: `🗳️ Resultado votado · partida #${g.id}`, text: `Equipo ${team + 1} dice **${r1} - ${r2}**. Falta el equipo ${2 - team}.`, user: member });
+      return { ok: 'Voto guardado. Falta que vote alguien del otro equipo.' };
+    }
+    if (other.r1 === r1 && other.r2 === r2) {
+      db.updateGame(g.id, { reports });
+      const channel = guild.channels.cache.get(g.channelId) ?? guild.channels.cache.get(db.getConfig(guild.id).gamesChannel);
+      await require('../commands/partidas/game').finishGame(guild, channel, db.getGame(g.id), [r1, r2], member);
+      return { ok: `Los dos equipos coinciden: ${r1} - ${r2}. Resultado publicado en Discord.` };
+    }
+    db.updateGame(g.id, { reports, dispute: true });
+    const t1 = reports[0], t2 = reports[1];
+    log(guild, {
+      title: `⚠️ Resultado en disputa · partida #${g.id}`,
+      text: `Equipo 1 (<@${t1.by}>) dice **${t1.r1} - ${t1.r2}**\nEquipo 2 (<@${t2.by}>) dice **${t2.r1} - ${t2.r2}**\nLa corona tiene que poner el resultado a mano en la web.`,
+      user: member, type: 'danger',
+    });
+    return { ok: 'No coincide con lo que votó el otro equipo. La partida queda en disputa y un admin pondrá el resultado.' };
+  },
+};
+
 const ACTIONS = {
   async points({ guild, member }, { userId, value, delta }) {
     userId = oneId(userId);
@@ -270,6 +327,8 @@ const ACTIONS = {
     r1 = int(r1, 0, 999, 'Resultado'); r2 = int(r2, 0, 999, 'Resultado');
     if (r1 === r2) fail(400, 'No puede haber empate.');
     if (g.status === 'abierta') {
+      if (g.dispute) log(guild, { title: `⚖️ Disputa resuelta · partida #${g.id}`, text: `Resultado puesto a mano: **${r1} - ${r2}**`, user: member, type: 'ok' });
+      db.updateGame(g.id, { dispute: false, reports: {} });
       const channel = guild.channels.cache.get(g.channelId) ?? guild.channels.cache.get(db.getConfig(guild.id).gamesChannel);
       await require('../commands/partidas/game').finishGame(guild, channel, g, [r1, r2], member);
       return { ok: `Resultado puesto: ${r1} - ${r2}. Publicado en Discord.` };
@@ -374,4 +433,5 @@ const ACTIONS = {
   },
 };
 
-module.exports = { HttpError, fail, me, leaderboard, profile, games, seasons, chipsRanking, adminState, searchMembers, ACTIONS, CONFIG_FIELDS };
+module.exports = {
+  MEMBER_ACTIONS, HttpError, fail, me, leaderboard, profile, games, seasons, chipsRanking, adminState, searchMembers, ACTIONS, CONFIG_FIELDS };

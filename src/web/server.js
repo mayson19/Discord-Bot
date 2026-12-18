@@ -120,6 +120,15 @@ function createServer(client) {
           if (p === '/api/chips') return send(res, 200, await api.chipsRanking(ctx));
           const prof = p.match(/^\/api\/profile\/(\d+)$/);
           if (prof) return send(res, 200, await api.profile(ctx, prof[1]));
+          if (p === '/api/members') return send(res, 200, await api.searchMembers(ctx, url.searchParams.get('q')));
+        }
+
+        // --- Lo que puede hacer cualquier miembro: crear partidas y votar su resultado
+        const mine = p.match(/^\/api\/do\/(\w+)$/)?.[1];
+        if (req.method === 'POST' && mine && Object.hasOwn(api.MEMBER_ACTIONS, mine)) {
+          if (!sameOrigin(req) || !String(req.headers['content-type']).includes('application/json')) return send(res, 403, { error: 'Petición no permitida.' });
+          const body = await readBody(req, 64 * 1024);
+          return send(res, 200, await api.MEMBER_ACTIONS[mine](ctx, body));
         }
 
         // --- Administración: solo la corona (rol más alto) y el dueño del servidor
