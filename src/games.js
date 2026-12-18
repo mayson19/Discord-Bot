@@ -47,13 +47,16 @@ function setResult(game, r1, r2) {
   const { changes, winnerIdx, diff, streaks } = computeChanges(game, r1, r2);
   db.addPoints(game.guildId, onlyCounted(game, changes));
   db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, streaks, finishedAt: game.finishedAt ?? Date.now() });
-  return { changes, winnerIdx, diff, streaks };
+  const bets = require('./bets').settleBets(game); // fichas: doble para quien acertó
+  return { changes, winnerIdx, diff, streaks, bets };
 }
 
 /** Anula una partida terminada: devuelve los puntos y no cuenta para las estadísticas. */
 function voidGame(game) {
   revertPoints(game);
+  require('./mvp').revertMvp(game);
   db.updateGame(game.id, { status: 'anulada', pointChanges: null });
+  require('./bets').settleBets(game); // se devuelven las fichas apostadas
 }
 
 /** Comprueba el texto de las rondas. Devuelve [r1, r2] o un mensaje de error. */

@@ -55,6 +55,15 @@ async function moveTeams(interaction, game) {
   if (!canMove(interaction.member, game)) return ephemeralError('Solo quien creó la partida, los Jefes, los admins o el staff pueden mover a los equipos.');
   await interaction.deferReply();
 
+  // Al empezar la partida se cierran las apuestas (y se quitan sus botones del mensaje de la partida)
+  const bets = require('../../bets');
+  if (bets.isOpen(game)) {
+    bets.closeBets(game);
+    if (interaction.isButton?.() && interaction.customId.startsWith('game:mover')) {
+      interaction.message.edit(require('./game').gamePayload(db.getGame(game.id))).catch(() => {});
+    }
+  }
+
   const { guild } = interaction;
   const parent = interaction.member.voice?.channel?.parentId ?? interaction.channel?.parentId ?? null;
   let channels;

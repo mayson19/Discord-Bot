@@ -10,6 +10,8 @@ const { makeTeams, sumPoints } = require('../../teams');
 const { log } = require('../../log');
 const { notifyPlayers } = require('../../notify');
 const panel = require('./_panelPartida');
+const bets = require('../../bets');
+const mvp = require('../../mvp');
 // move.js se carga al usarlo para evitar dependencias circulares
 const cleanup = (guild, id) => require('./move').cleanupTeamChannels(guild, id).catch((e) => console.error('[move]', e));
 
@@ -54,16 +56,27 @@ function gameEmbed(game) {
     const [r1, r2] = game.result;
     embed.setColor(0x57f287).setDescription(`**Resultado: Team 1 ${r1} - ${r2} Team 2**`).setFooter({ text: 'Partida terminada' });
   }
+  const betField = bets.betsField(game);
+  if (betField) embed.addFields(betField);
   return embed;
 }
 
 function gameButtons(game) {
-  return new ActionRowBuilder().addComponents(
+  const rows = [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`game:resultado:${game.id}`).setLabel('Poner resultado').setEmoji('📝').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`game:mover:${game.id}`).setLabel('Mover a las calls').setEmoji('🔊').setStyle(ButtonStyle.Primary),
     new ButtonBuilder().setCustomId(`game:cancelar:${game.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Danger),
-  );
+  )];
+  if (bets.isOpen(game)) {
+    rows.push(new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`game:apostar:${game.id}:0`).setLabel('Apostar Team 1').setEmoji('🔵').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId(`game:apostar:${game.id}:1`).setLabel('Apostar Team 2').setEmoji('🔴').setStyle(ButtonStyle.Secondary),
+      new ButtonBuilder().setCustomId('game:fichas').setLabel('Mis fichas').setEmoji('🪙').setStyle(ButtonStyle.Secondary),
+    ));
+  }
+  return rows;
 }
+const gamePayload = (game) => ({ embeds: [gameEmbed(game)], components: game.status === 'abierta' ? gameButtons(game) : [] });
 
 function rematchButtons(game) {
   return new ActionRowBuilder().addComponents(
@@ -86,7 +99,7 @@ function newGame(interaction, { creatorId, format, teams, previousGameId, mode =
     status: 'abierta',
     createdAt: Date.now(),
   });
-  return { game, payload: { embeds: [gameEmbed(game)], components: [gameButtons(game)] } };
+  return { game, payload: gamePayload(game) };
 }
 
 const NO_PERMISSION = 'Solo quien creó la partida, un admin o los roles autorizados pueden hacer esto.';
@@ -128,12 +141,43 @@ module.exports = {
     await interaction.reply(payload);
   },
 
-  // Menús del mensaje fijo de #crear-partida
-  handleSelect: (interaction, args) => panel.handleSelect(interaction, args, newGame),
+  gamePayload,
 
-  async handleButton(interaction, [action, id]) {
+  // Menús del mensaje fijo de #crear-partida y votación del MVP
+  handleSelect(interaction, args) {
+    if (args[0] === 'mvp') return mvp.handleVote(interaction, args[1]);
+    return panel.handleSelect(interaction, args, newGame);
+  },
+
+  async handleButton(interaction, [action, id, extra]) {
     if (action === 'panel') return panel.handleButton(interaction, id);
+    if (action === 'fichas') {
+      const c = db.chips(interaction.guildId, interaction.user.id);
+      return interaction.reply({ content: `🪙 Tienes **${c.balance.toLocaleString('es-ES')}** fichas · ${c.betsWon} apuestas ganadas, ${c.betsLost} perdidas.
+Con \`/fichas\` reclamas **${bets.DAILY}** gratis al día y ves el ranking.`, flags: MessageFlags.Ephemeral });
+    }
     const game = db.getGame(id);
+
+    if (action === 'apostar') {
+      const problem = bets.betProblem(game, interaction.user.id);
+      if (problem) {
+        // Si se han cerrado por tiempo, se quitan los botones de apostar del mensaje
+        if (game?.status === 'abierta' && !bets.isOpen(game)) {
+          await interaction.update(gamePayload(game));
+          return interaction.followUp({ content: `❌ ${problem}`, flags: MessageFlags.Ephemeral });
+        }
+        return interaction.reply({ content: `❌ ${problem}`, flags: MessageFlags.Ephemeral });
+      }
+      const team = Number(extra);
+      const { balance } = db.chips(game.guildId, interaction.user.id);
+      return interaction.showModal(new ModalBuilder()
+        .setCustomId(`game:apuesta:${game.id}:${team}`)
+        .setTitle(`Apostar al Team ${team + 1} · partida #${game.id}`)
+        .addComponents(new ActionRowBuilder().addComponents(
+          new TextInputBuilder().setCustomId('cantidad').setLabel(`¿Cuántas fichas? (tienes ${balance.toLocaleString('es-ES')})`)
+            .setStyle(TextInputStyle.Short).setPlaceholder(`Mínimo ${bets.MIN_BET}. Si aciertas, te llevas el doble`).setMaxLength(9).setRequired(true),
+        )));
+    }
 
     if (action === 'revancha' || action === 'rebarajar') {
       const error = !game ? 'Esa partida no existe.'
@@ -166,6 +210,7 @@ module.exports = {
 
     if (action === 'cancelar') {
       db.updateGame(game.id, { status: 'cancelada' });
+      bets.settleBets(game); // se devuelven las fichas
       cleanup(interaction.guild, game.id);
       log(interaction.guild, { title: `🗑️ Partida #${game.id} cancelada`, user: interaction.member, type: 'warn' });
       return interaction.update({ embeds: [gameEmbed(game)], components: [] });
@@ -185,15 +230,26 @@ module.exports = {
     }
   },
 
-  async handleModal(interaction, [, id]) {
+  async handleModal(interaction, [action, id, extra]) {
     const game = db.getGame(id);
+    if (action === 'apuesta') {
+      const raw = interaction.fields.getTextInputValue('cantidad').trim().replace(/[.\s]/g, '');
+      const amount = /^\d+$/.test(raw) ? Number(raw) : NaN;
+      const team = Number(extra);
+      const problem = bets.placeBet(game, interaction.user.id, team, amount);
+      if (problem) return interaction.reply({ content: `❌ ${problem}`, flags: MessageFlags.Ephemeral });
+      if (interaction.isFromMessage()) await interaction.update(gamePayload(db.getGame(game.id)));
+      const left = db.chips(game.guildId, interaction.user.id).balance.toLocaleString('es-ES');
+      const msg = { content: `🎰 Has apostado **${amount.toLocaleString('es-ES')}** fichas al **Team ${team + 1}**. Si gana te llevas **${(amount * 2).toLocaleString('es-ES')}**.\nTe quedan ${left} fichas.`, flags: MessageFlags.Ephemeral };
+      return interaction.isFromMessage() ? interaction.followUp(msg) : interaction.reply(msg);
+    }
     if (!(await checkOpenGame(interaction, game))) return;
 
     const parsed = parseResult(interaction.fields.getTextInputValue('team1'), interaction.fields.getTextInputValue('team2'));
     if (typeof parsed === 'string') return interaction.reply({ content: `❌ ${parsed}`, flags: MessageFlags.Ephemeral });
     const [r1, r2] = parsed;
     const before = { ranking: db.getRanking(game.guildId), top3: db.getTop3Holders(game.guildId) };
-    const { changes, winnerIdx, diff, streaks } = setResult(game, r1, r2);
+    const { changes, winnerIdx, diff, streaks, bets: betResult } = setResult(game, r1, r2);
     const winners = game.teams[winnerIdx];
     const losers = game.teams[1 - winnerIdx];
 
@@ -209,7 +265,14 @@ module.exports = {
         { name: '❌ Perdedores', value: losers.map(line).join('\n') },
       )
       .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
+    if (betResult.winners.length || betResult.losers.length) {
+      const fmtc = (n) => n.toLocaleString('es-ES');
+      const won = betResult.winners.map(([u, a]) => `<@${u}> +${fmtc(a)}`).join(', ');
+      results.addFields({ name: '🎰 Apuestas', value: `${won ? `🤑 Acertaron: ${won}` : '🤑 Nadie acertó'}\n💸 Fallaron: ${betResult.losers.length}` });
+    }
     await interaction.followUp({ embeds: [results], components: [rematchButtons(game)] });
+    // Votación del MVP de la partida
+    mvp.startVote(interaction.channel, db.getGame(game.id)).catch((e) => console.error('[mvp]', e));
     await syncTop3(interaction.guild);
     cleanup(interaction.guild, game.id);
     // Mensaje privado a cada jugador (sin hacer esperar al resto)

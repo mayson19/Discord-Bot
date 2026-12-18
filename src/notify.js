@@ -2,6 +2,7 @@
 const { EmbedBuilder } = require('discord.js');
 const db = require('./db');
 const { streaks, streakText } = require('./stats');
+const { newFromGame } = require('./achievements');
 
 const GIF = 'https://media.tenor.com/-sqxfT0_cTkAAAAM/ai-dog-ai-dog-dance.gif'; // al ganar
 const LOSS_GIF = 'https://i.pinimg.com/originals/3c/a4/06/3ca40684a8138e980ddfca7fd87e78d2.gif'; // al perder
@@ -64,6 +65,11 @@ async function notifyPlayers(guild, game, before) {
       const has = top3Now.includes(id);
       if (!had && has) embed.addFields({ name: '🎉 ¡Rol nuevo!', value: `Has entrado en el TOP 3 y te llevas el rol ${roleName} 🎉` });
       if (had && !has) embed.addFields({ name: '😢 Rol perdido', value: `Has salido del TOP 3 y pierdes el rol ${roleName}` });
+    }
+
+    const fresh = newFromGame(guild.id, id, game.id);
+    if (fresh.length) {
+      embed.addFields({ name: fresh.length === 1 ? '🏅 ¡Logro desbloqueado!' : '🏅 ¡Logros desbloqueados!', value: fresh.map((a) => `${a.emoji} **${a.name}** · *${a.desc}*`).join('\n') });
     }
 
     embed

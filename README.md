@@ -8,7 +8,10 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 |---|---|
 | `/game formato jugador1 jugador2 … [equipos]` | Crea una partida. Equipos **aleatorios** o **equilibrados** por puntos. Formatos: 2s, 4s, 6s, 8s y 10s. |
 | `/cola formato [equipos]` | Abre una cola con botón **Unirme**. Cuando se llena, crea la partida sola. |
-| `/perfil [usuario]` | Puntos, puesto, victorias, rachas, mejor compañero y últimas partidas. |
+| `/perfil [usuario]` | Puntos, puesto, victorias, rachas, mejor compañero, últimas partidas, MVPs, fichas, títulos de temporada y **logros**. |
+| `/vs rival [jugador]` | Cara a cara entre dos personas: cuántas veces han jugado juntos y en contra, quién gana más y últimos encuentros. |
+| `/fichas` | Tus fichas de apuestas, el ranking de los más ricos y **200 fichas gratis al día**. |
+| `/temporada` | Temporada actual, cuándo acaba, quién va ganando y campeones anteriores. |
 | `/leaderboard` | Clasificación con podio, victorias, derrotas y porcentaje. |
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
@@ -56,9 +59,36 @@ Al arrancar, el bot crea la categoría **🔒 Bot · Staff** con dos canales que
 
 El bot necesita los permisos **Gestionar roles**, **Gestionar canales**, **Mover miembros** y **Silenciar miembros** (o Administrador), y su rol debe estar por encima de los roles que da.
 
+### Apuestas con fichas
+
+Cada partida sale con los botones **🔵 Apostar Team 1** y **🔴 Apostar Team 2**. Puede apostar cualquiera que **no juegue** esa partida, una vez por partida.
+- Todo el mundo empieza con **1000 fichas** y puede reclamar **200** al día con `/fichas`. Las fichas no tienen nada que ver con los puntos de la tabla y no se borran al cambiar de temporada.
+- Quien acierta se lleva **el doble** de lo apostado. Si la partida se cancela o se anula, se devuelven. Si se corrige el resultado, se recalculan.
+- Las apuestas se cierran a los **10 minutos** de crear la partida o al pulsar **Mover a las calls**.
+
+### MVP de la partida
+
+Al poner el resultado sale una votación: solo votan los jugadores y no vale votarse a uno mismo. Se cierra a los 10 minutos o cuando han votado todos. El más votado (o los empatados) se lleva **+100 puntos** (se cambia en `/settings` → ✨ Extras). Si se anula la partida, se quita el bonus.
+
+### Logros
+
+`/perfil` enseña las medallas conseguidas (🎮 Debut, 🔥 En racha, 💀 Follao, 🧹 Paliza, ⭐ MVP, 👑 Campeón, 🎰 Apostador…) y las siguientes por conseguir. Cuentan **todas** las partidas, aunque se reinicie la tabla o cambie la temporada. Los logros nuevos también llegan en el mensaje privado de fin de partida.
+
+### 🏆 Salón de la fama: MVP de la semana y temporadas
+
+El bot crea el canal **#🏆-salón-de-la-fama** (todos lo ven, solo escribe el bot).
+- **MVP de la semana**: cada **domingo a las 21:00** (hora de España), quien más puntos haya ganado en los últimos 7 días se lleva el rol **⭐ MVP de la semana** hasta el domingo siguiente.
+- **Temporadas**: el **día 1 de cada mes** se cierra la temporada: se guarda el podio, se anuncia, el primero se lleva el rol **👑 Campeón de temporada** y **la tabla vuelve a 0** (antes se hace una copia). Los logros, las fichas y el historial se mantienen. Se puede desactivar o cerrar a mano en `/settings` → ✨ Extras (solo la corona).
+
+### Bienvenidas
+
+Cuando entra alguien nuevo, el bot manda una **imagen** con su foto, su nombre y su número de miembro al canal de bienvenidas (el que se llame "bienvenida", el canal de sistema del servidor o, si no hay, crea **#👋-bienvenida**). Se cambia el canal y se ve un ejemplo en `/settings` → ✨ Extras.
+
+> ⚠️ Para que funcione hay que activar **Server Members Intent** en el [Developer Portal](https://discord.com/developers/applications) → tu bot → **Bot** → *Privileged Gateway Intents*, guardar y reiniciar el bot. Si no está activado, el bot funciona igual pero sin bienvenidas (lo avisa al arrancar).
+
 ### Quién puede hacer qué
 
-- **👑 Corona** (el rol que se llame "👑" o "corona"; si no hay, el rol más alto) y el dueño del servidor: los **únicos** que pueden cambiar puntos, corregir o anular resultados, reiniciar el ranking, cambiar los valores de puntos y usar `/restaurar`. Se cambia en `/settings` → Inicio (solo la corona).
+- **👑 Corona** (el rol que se llame "👑" o "corona"; si no hay, el rol más alto) y el dueño del servidor: los **únicos** que pueden cambiar puntos, corregir o anular resultados, reiniciar el ranking, cambiar los valores de puntos, cerrar temporadas, cambiar el bonus del MVP y usar `/restaurar`. Se cambia en `/settings` → Inicio (solo la corona).
 - **Jefes**: todos los comandos menos `/settings`: crear y gestionar cualquier partida, `/cola`, `/move`, mutear en Among Us, #crear-calls y #crear-partida.
 - **Staff**: abre `/settings` (sin poder tocar puntos).
 
@@ -72,6 +102,7 @@ Mensaje privado con un menú de secciones. Lo pueden abrir quienes tengan **Gest
 - **📋 Registro y copias**: ver los canales privados, hacer una copia al momento o volver a crear los canales.
 - **👥 Jugadores**: cambiar los puntos de alguien (valor exacto o `+200` / `-200`), quitarlo de la tabla o **reiniciar a varios a la vez** (puntos, victorias, derrotas y rachas). El historial de partidas no se borra: simplemente deja de contar para ellos.
 - **🎮 Partidas**: corregir el resultado de las últimas partidas (recalcula los puntos) o anularlas (devuelve los puntos).
+- **✨ Extras**: temporadas (cierre mensual sí/no, cerrar ahora), bonus del MVP, elegir el MVP de la semana ya, activar o desactivar apuestas y bienvenidas, canal de bienvenidas y ver cómo queda la imagen.
 
 Todo se guarda en `data/db.json`.
 

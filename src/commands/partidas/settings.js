@@ -1,7 +1,7 @@
 const {
   SlashCommandBuilder, InteractionContextType, EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle,
-  StringSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ModalBuilder, TextInputBuilder,
-  TextInputStyle, MessageFlags,
+  StringSelectMenuBuilder, RoleSelectMenuBuilder, UserSelectMenuBuilder, ChannelSelectMenuBuilder, ModalBuilder, TextInputBuilder,
+  TextInputStyle, MessageFlags, ChannelType, AttachmentBuilder,
 } = require('discord.js');
 const db = require('../../db');
 const { canOpenSettings, isAdmin, isCrown } = require('../../permissions');
@@ -29,6 +29,7 @@ const SECTIONS = [
   { value: 'jugadores', label: 'Jugadores', emoji: '👥', description: 'Cambiar puntos o quitar a alguien de la tabla' },
   { value: 'partidas', label: 'Partidas', emoji: '🎮', description: 'Corregir o anular resultados recientes' },
   { value: 'canales', label: 'Registro y copias', emoji: '📋', description: 'Canales privados del staff y copias de seguridad' },
+  { value: 'extras', label: 'Extras', emoji: '✨', description: 'Temporadas, MVP, apuestas y bienvenidas' },
 ];
 
 function navRow(current) {
@@ -261,6 +262,47 @@ Una copia al día de todos los puntos.`, inline: true },
   return { embeds: [embed], components: [navRow('canales'), row] };
 }
 
+function extrasView(guild) {
+  const c = db.getConfig(guild.id);
+  const season = db.getSeason(guild.id);
+  const hall = require('../../hall');
+  const lastWeekly = db.getWeekly(guild.id).at(-1);
+  const onOff = (v) => (v ? '🟢 Activado' : '🔴 Desactivado');
+  const members = guild.client.membersIntent;
+  const embed = baseEmbed('✨ Extras')
+    .addFields(
+      { name: `🗓️ Temporada ${season.number}`, value: `Desde <t:${Math.floor(season.startedAt / 1000)}:D>\nCierre automático cada mes: **${onOff(c.seasonsAuto)}**${c.seasonsAuto ? `\nPróximo cierre <t:${Math.floor(hall.seasonEndsAt() / 1000)}:R>` : ''}\n*Al cerrar se guarda el podio, se anuncia en el salón de la fama y la tabla vuelve a 0.*` },
+      { name: '⭐ MVP de la partida', value: `Al acabar cada partida votan los jugadores.\nBonus para el MVP: **${c.mvpBonus ? `+${fmt(c.mvpBonus)} puntos` : 'sin bonus'}**`, inline: true },
+      { name: '📅 MVP de la semana', value: `Domingos a las 21:00 · rol ${c.weeklyRole ? `<@&${c.weeklyRole}>` : '*se crea solo*'}\nÚltimo: ${lastWeekly ? `<@${lastWeekly.userId}>` : '*todavía nadie*'}`, inline: true },
+      { name: '🎰 Apuestas con fichas', value: onOff(c.betsEnabled), inline: true },
+      { name: '👋 Bienvenidas con imagen', value: `${onOff(c.welcomeEnabled)} · ${c.welcomeChannel ? `<#${c.welcomeChannel}>` : '*sin canal*'}${members ? '' : '\n⚠️ Para que funcionen, activa **Server Members Intent** en el Developer Portal (Bot → Privileged Gateway Intents) y reinicia el bot.'}` },
+      { name: '🏆 Salón de la fama', value: c.hallChannel ? `<#${c.hallChannel}>` : '*Se crea al arrancar*', inline: true },
+    );
+  return {
+    embeds: [embed],
+    components: [
+      navRow('extras'),
+      new ActionRowBuilder().addComponents(
+        button('season-auto', c.seasonsAuto ? 'Desactivar cierre mensual' : 'Activar cierre mensual', ButtonStyle.Secondary, '🗓️'),
+        button('season-close', 'Cerrar temporada ahora', ButtonStyle.Danger, '🏁'),
+        button('mvp-bonus', 'Bonus del MVP', ButtonStyle.Primary, '⭐'),
+      ),
+      new ActionRowBuilder().addComponents(
+        button('weekly-now', 'Elegir MVP semanal ya', ButtonStyle.Secondary, '📅'),
+        button('bets-toggle', c.betsEnabled ? 'Desactivar apuestas' : 'Activar apuestas', ButtonStyle.Secondary, '🎰'),
+      ),
+      new ActionRowBuilder().addComponents(
+        button('welcome-toggle', c.welcomeEnabled ? 'Desactivar bienvenidas' : 'Activar bienvenidas', ButtonStyle.Secondary, '👋'),
+        button('welcome-test', 'Ver cómo queda', ButtonStyle.Secondary, '🖼️'),
+      ),
+      new ActionRowBuilder().addComponents(
+        new ChannelSelectMenuBuilder().setCustomId('settings:welcome-channel').setPlaceholder('👋 Canal de bienvenidas…')
+          .setChannelTypes(ChannelType.GuildText).setMinValues(1).setMaxValues(1),
+      ),
+    ],
+  };
+}
+
 function sectionView(section, interaction) {
   const { guild, member } = interaction;
   switch (section) {
@@ -270,6 +312,7 @@ function sectionView(section, interaction) {
     case 'jugadores': return playersView(guild);
     case 'partidas': return gamesView(guild);
     case 'canales': return channelsView(guild);
+    case 'extras': return extrasView(guild);
     default: return homeView(guild, member);
   }
 }
@@ -318,6 +361,7 @@ const pendingReset = new Map(); // quién → jugadores elegidos para reiniciar 
 const CROWN_ONLY = [
   'points', 'points-edit', 'reset', 'reset-confirm', 'reset-players-confirm', 'player-points', 'player-remove', 'player-remove-confirm',
   'game-edit', 'game-void', 'game-void-confirm',
+  'season-auto', 'season-close', 'season-close-confirm', 'mvp-bonus', 'weekly-now',
 ];
 async function crownOnly(interaction) {
   const msg = { content: '🔒 Solo la **👑 corona** puede cambiar puntos, corregir o anular resultados y reiniciar el ranking.', flags: MessageFlags.Ephemeral };
@@ -386,6 +430,11 @@ module.exports = {
       ));
     }
     if (action === 'game') return show(interaction, gameView(guild, interaction.values[0]));
+    if (action === 'welcome-channel') {
+      db.setConfig(guild.id, { welcomeChannel: interaction.values[0] });
+      log(guild, { title: '👋 Canal de bienvenidas cambiado', text: `<#${interaction.values[0]}>`, user: interaction.member });
+      return show(interaction, extrasView(guild), '✅ Canal de bienvenidas guardado.');
+    }
   },
 
   async handleButton(interaction, [action, arg]) {
@@ -427,6 +476,50 @@ module.exports = {
       case 'channels-fix': {
         const ok = await ensureStaffChannels(guild).then(() => true, () => false);
         return show(interaction, channelsView(guild), ok ? '✅ Canales privados revisados (creados si faltaban y con los permisos al día).' : '⚠️ No pude crear los canales. ¿Tengo el permiso **Gestionar canales**?');
+      }
+
+      // --- Extras
+      case 'season-auto': {
+        db.setConfig(guild.id, { seasonsAuto: !c.seasonsAuto });
+        if (!c.seasonsAuto) db.updateSeason(guild.id, { month: require('../../hall').monthKey() }); // empieza a contar desde este mes
+        log(guild, { title: `🗓️ Cierre mensual de temporada ${c.seasonsAuto ? 'desactivado' : 'activado'}`, user: interaction.member });
+        return show(interaction, extrasView(guild), `✅ Cierre automático ${c.seasonsAuto ? 'desactivado' : 'activado'}.`);
+      }
+      case 'season-close':
+        return show(interaction, confirmView(`Cerrar la temporada ${db.getSeason(guild.id).number}`, 'Se guardará el **podio** (top 3), se anunciará en el salón de la fama, el primero se llevará el rol de campeón y **toda la tabla volverá a 0**.\n\nAntes guardo una copia en el canal de copias.', 'season-close-confirm', 'extras'));
+      case 'season-close-confirm': {
+        await interaction.deferUpdate();
+        const res = await require('../../hall').closeSeason(guild, interaction.member.displayName);
+        const view = extrasView(guild);
+        return interaction.editReply({ content: res ? `✅ Temporada ${res.number} cerrada. Empieza la temporada ${res.number + 1}.` : '✅ La temporada estaba vacía: no había nada que anunciar.', ...view, allowedMentions: { parse: [] } });
+      }
+      case 'mvp-bonus':
+        return interaction.showModal(new ModalBuilder().setCustomId('settings:mvp-bonus').setTitle('Bonus del MVP').addComponents(
+          textInput('value', 'Puntos extra para el MVP (0 = sin bonus)', c.mvpBonus),
+        ));
+      case 'weekly-now': {
+        await interaction.deferUpdate();
+        const w = await require('../../hall').awardWeekly(guild);
+        return interaction.editReply({ content: w ? `✅ MVP de la semana: <@${w.id}> (+${fmt(w.points)}). Anunciado en el salón de la fama.` : '⚠️ Nadie ha ganado puntos en los últimos 7 días.', ...extrasView(guild), allowedMentions: { parse: [] } });
+      }
+      case 'bets-toggle': {
+        db.setConfig(guild.id, { betsEnabled: !c.betsEnabled });
+        log(guild, { title: `🎰 Apuestas ${c.betsEnabled ? 'desactivadas' : 'activadas'}`, user: interaction.member });
+        return show(interaction, extrasView(guild), `✅ Apuestas ${c.betsEnabled ? 'desactivadas' : 'activadas'}.`);
+      }
+      case 'welcome-toggle': {
+        db.setConfig(guild.id, { welcomeEnabled: !c.welcomeEnabled });
+        if (!c.welcomeEnabled && guild.client.membersIntent) await require('../../welcome').ensureWelcomeChannel(guild).catch(() => {});
+        log(guild, { title: `👋 Bienvenidas ${c.welcomeEnabled ? 'desactivadas' : 'activadas'}`, user: interaction.member });
+        return show(interaction, extrasView(guild), `✅ Bienvenidas ${c.welcomeEnabled ? 'desactivadas' : 'activadas'}.`);
+      }
+      case 'welcome-test': {
+        await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+        const { welcomeCard } = require('../../welcome');
+        const m = interaction.member;
+        const avatar = await fetch(m.displayAvatarURL({ extension: 'png', size: 256, forceStatic: true })).then((r) => (r.ok ? r.arrayBuffer() : null)).then((b) => (b ? Buffer.from(b) : null)).catch(() => null);
+        const png = await welcomeCard({ name: m.displayName, avatar, guildName: guild.name, count: guild.memberCount });
+        return interaction.editReply({ content: '🖼️ Así se verá la bienvenida (con la foto y el nombre de quien entre):', files: [new AttachmentBuilder(png, { name: 'bienvenida.png' })] });
       }
 
       // --- Puntos
@@ -517,6 +610,14 @@ module.exports = {
         user: interaction.member,
       });
       return show(interaction, pointsView(guild), '✅ Puntos guardados. Se aplicarán a las próximas partidas.');
+    }
+
+    if (action === 'mvp-bonus') {
+      const value = toInt(interaction.fields.getTextInputValue('value'), 0, 1_000_000);
+      if (value === null) return error('Escribe un número entre 0 y 1.000.000.');
+      db.setConfig(guild.id, { mvpBonus: value });
+      log(guild, { title: '⭐ Bonus del MVP cambiado', text: `+${fmt(value)} puntos`, user: interaction.member });
+      return show(interaction, extrasView(guild), '✅ Bonus del MVP guardado.');
     }
 
     if (action === 'player-points') {

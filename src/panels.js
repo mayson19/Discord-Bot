@@ -116,6 +116,9 @@ async function ensurePanels(guild) {
   // Paneles de las categorías privadas que ya existen (pasa las antiguas a un solo mensaje)
   await step('categorías', () => migrateZones(guild));
   await step('limpieza', () => sweepEmptyCategories(guild));
+  await step('salón de la fama', () => require('./hall').ensureHallChannel(guild));
+  // El canal de bienvenidas solo hace falta si Discord nos avisa de quién entra
+  if (guild.client?.membersIntent && db.getConfig(guild.id).welcomeEnabled) await step('bienvenida', () => require('./welcome').ensureWelcomeChannel(guild));
 
   if (errors.length) throw new Error(errors.join(' · '));
 }

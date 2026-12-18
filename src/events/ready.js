@@ -5,6 +5,8 @@ const { scheduleBackups } = require('../backup');
 const { ensurePanels } = require('../panels');
 const { ensureTop3Role, syncTop3 } = require('../top3');
 const { ensureCrownRole } = require('../permissions');
+const { scheduleHall } = require('../hall');
+const { resumeVotes } = require('../mvp');
 
 module.exports = {
   name: Events.ClientReady,
@@ -41,7 +43,7 @@ module.exports = {
     // Mensajes fijos de ⚙️-settings, #amongus y #crear-calls
     try {
       await ensurePanels(guild);
-      console.log('📌 Paneles de ⚙️-settings, #amongus, #crear-calls y #crear-partida listos.');
+      console.log('📌 Paneles y canales (⚙️-settings, #amongus, #crear-calls, #crear-partida, salón de la fama) listos.');
     } catch (err) {
       console.error('❌ Algún panel no se pudo preparar:', err.message);
     }
@@ -57,5 +59,9 @@ module.exports = {
       console.error('❌ No pude preparar el rol de TOP 3:', err.message);
     }
     scheduleBackups(guild);
+    // MVP de la semana (domingos) y temporadas (cada mes)
+    scheduleHall(guild);
+    resumeVotes(guild);
+    console.log(client.membersIntent ? '👋 Bienvenidas activadas.' : '👋 Bienvenidas desactivadas (falta «Server Members Intent» en el Developer Portal).');
   },
 };

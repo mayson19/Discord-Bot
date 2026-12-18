@@ -6,7 +6,8 @@ const path = require('node:path');
 const DATA_DIR = process.env.DATA_DIR || path.join(__dirname, '..', 'data');
 const FILE = path.join(DATA_DIR, 'db.json');
 
-let db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, meta: {} };
+const EMPTY = () => ({ nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, chips: {}, seasons: {}, weekly: {}, meta: {} });
+let db = EMPTY();
 
 // Configuración por defecto de cada servidor (se cambia con /settings)
 const DEFAULT_CONFIG = {
@@ -29,10 +30,17 @@ const DEFAULT_CONFIG = {
   gamesChannel: null, // canal #crear-partida
   callRoles: null, // roles que pueden crear calls privadas (null = se busca o se crea el rol "Jefes")
   panels: {}, // id del mensaje fijo de cada panel: { settings, amongus, calls }
+  welcomeChannel: null, // canal de bienvenidas (con imagen)
+  welcomeEnabled: true,
+  hallChannel: null, // #🏆-salón-de-la-fama: MVP de la semana y campeones de temporada
+  weeklyRole: null, // rol «⭐ MVP de la semana»
+  championRole: null, // rol «👑 Campeón de temporada»
+  betsEnabled: true, // apuestas con fichas en las partidas
+  mvpBonus: 100, // puntos extra para el MVP de cada partida (0 = sin bonus)
+  seasonsAuto: true, // cerrar la temporada sola cada mes
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
-db.zones ??= {};
-db.resets ??= {};
+for (const [k, v] of Object.entries(EMPTY())) db[k] ??= v;
 
 function save() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -42,6 +50,7 @@ function save() {
 }
 
 // --- Reinicios de estadísticas: las partidas terminadas antes del reinicio no cuentan para ese jugador
+const START_CHIPS = 1000;
 const resetAt = (guildId, userId) => Math.max(db.resets[guildId]?.all ?? 0, db.resets[guildId]?.users?.[userId] ?? 0);
 const finishedAt = (g) => g.finishedAt ?? Date.now();
 /** ¿Cuenta esta partida para las estadísticas (y los puntos) de este jugador? */
@@ -101,6 +110,7 @@ module.exports = {
     save();
   },
   counts,
+  START_CHIPS,
   getConfig: (guildId) => ({ ...DEFAULT_CONFIG, ...db.config[guildId] }),
   setConfig(guildId, changes) {
     db.config[guildId] = { ...DEFAULT_CONFIG, ...db.config[guildId], ...changes };
@@ -128,6 +138,44 @@ module.exports = {
   },
   countGames: (guildId) => Object.values(db.games)
     .filter((g) => g.guildId === guildId && g.status === 'terminada' && finishedAt(g) >= (db.resets[guildId]?.all ?? 0)).length,
+  /** Todas las partidas terminadas de un jugador, sin tener en cuenta reinicios ni temporadas (para logros y /vs). */
+  playerHistoryAll(guildId, userId) {
+    return Object.values(db.games)
+      .filter((g) => g.guildId === guildId && g.status === 'terminada' && g.teams.flat().includes(userId))
+      .sort((a, b) => b.id - a.id)
+      .map((g) => {
+        const team = g.teams[0].includes(userId) ? 0 : 1;
+        return { game: g, team, won: (g.result[0] > g.result[1] ? 0 : 1) === team };
+      });
+  },
+  /** Partidas de un servidor (con filtro opcional). */
+  games: (guildId, filter = () => true) => Object.values(db.games).filter((g) => g.guildId === guildId && filter(g)),
+  // --- Fichas (apuestas). Cada uno empieza con START_CHIPS.
+  chips(guildId, userId) {
+    return db.chips[guildId]?.[userId] ?? { balance: START_CHIPS, betsWon: 0, betsLost: 0, lastDaily: 0 };
+  },
+  updateChips(guildId, userId, fn) {
+    const all = (db.chips[guildId] ??= {});
+    const c = (all[userId] ??= { balance: START_CHIPS, betsWon: 0, betsLost: 0, lastDaily: 0 });
+    fn(c);
+    save();
+    return c;
+  },
+  chipsRanking: (guildId) => Object.entries(db.chips[guildId] ?? {}).map(([id, c]) => [id, c.balance]).sort((a, b) => b[1] - a[1]),
+  // --- Temporadas: { number, startedAt, month, history: [{ number, startedAt, endedAt, podium, games }] }
+  getSeason(guildId) {
+    return (db.seasons[guildId] ??= { number: 1, startedAt: Date.now(), month: null, history: [] });
+  },
+  updateSeason(guildId, changes) {
+    Object.assign(module.exports.getSeason(guildId), changes);
+    save();
+  },
+  // --- MVP de la semana: [{ week, userId, points, at }]
+  getWeekly: (guildId) => (db.weekly[guildId] ??= []),
+  addWeekly(guildId, entry) {
+    module.exports.getWeekly(guildId).push(entry);
+    save();
+  },
   /**
    * Partidas terminadas de un jugador, de más reciente a más antigua: [{ game, won, team }].
    * Con beforeId, solo las anteriores a esa partida.
@@ -184,7 +232,7 @@ module.exports = {
   /** Sustituye toda la base de datos por una copia. */
   importAll(data) {
     if (!data || typeof data !== 'object' || !data.games || !data.points) throw new Error('El archivo no es una copia válida del bot.');
-    db = { nextGameId: 1, games: {}, points: {}, config: {}, top3: {}, queues: {}, zones: {}, resets: {}, meta: {}, ...data };
+    db = { ...EMPTY(), ...data };
     save();
   },
   getTop3Holders: (guildId) => db.top3[guildId] ?? [],

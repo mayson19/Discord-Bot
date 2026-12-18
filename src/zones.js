@@ -79,7 +79,7 @@ async function createZone(guild, owner, rawName) {
 /** Borra canales, categoría y roles de la categoría privada. */
 async function closeZone(guild, zone) {
   const reason = 'Categoría privada cerrada';
-  await guild.channels.fetch().catch(() => {}); // lista al día (por si el dueño ha creado o movido canales)
+  await guild.channels.fetch?.().catch(() => {}); // lista al día (por si el dueño ha creado o movido canales)
   const ids = new Set([zone.textId, ...zone.voiceIds]);
   // Todo lo que haya dentro de la categoría (aunque lo haya creado el dueño) y los canales de la zona
   const inside = guild.channels.cache.filter((c) => c.parentId === zone.categoryId || ids.has(c.id));

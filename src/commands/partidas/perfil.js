@@ -1,6 +1,7 @@
 const { SlashCommandBuilder, InteractionContextType, EmbedBuilder } = require('discord.js');
 const db = require('../../db');
 const { streaks, streakText } = require('../../stats');
+const { ACHIEVEMENTS, unlocked, playerSummary } = require('../../achievements');
 
 const fmt = (n) => n.toLocaleString('es-ES');
 
@@ -60,6 +61,26 @@ module.exports = {
         { name: '🤝 Mejor compañero', value: mate ? `<@${mate.id}>\n${mate.wins} ganadas juntos` : '—', inline: true },
         { name: '📜 Últimas partidas', value: last.join('\n') || '*Todavía no ha jugado*' },
       );
+
+    // Títulos, MVPs, fichas y logros (de siempre, no solo de esta temporada)
+    const sum = playerSummary(gid, user.id);
+    const season = db.getSeason(gid);
+    const titles = [
+      ...season.history.filter((x) => x.podium[0]?.id === user.id).map((x) => `👑 Campeón T${x.number}`),
+      ...season.history.filter((x) => x.podium.slice(1).some((p) => p.id === user.id)).map((x) => `${x.podium[1]?.id === user.id ? '🥈' : '🥉'} T${x.number}`),
+    ];
+    embed.addFields(
+      { name: '⭐ MVP', value: `${sum.mvp} ${sum.mvp === 1 ? 'partida' : 'partidas'}${sum.weekly ? `\n📅 ${sum.weekly}× MVP de la semana` : ''}`, inline: true },
+      { name: '🪙 Fichas', value: `${fmt(db.chips(gid, user.id).balance)}\n${sum.betsWon} apuestas ganadas`, inline: true },
+      { name: '🗓️ Temporadas', value: titles.join('\n') || `Jugando la T${season.number}`, inline: true },
+    );
+    const got = unlocked(gid, user.id);
+    embed.addFields({
+      name: `🏅 Logros (${got.length}/${ACHIEVEMENTS.length})`,
+      value: got.length ? got.map((a) => `${a.emoji} **${a.name}**`).join(' · ') : '*Ninguno todavía. ¡A jugar!*',
+    });
+    const nextOnes = ACHIEVEMENTS.filter((a) => !got.includes(a)).slice(0, 3);
+    if (nextOnes.length) embed.addFields({ name: '🔒 Próximos logros', value: nextOnes.map((a) => `${a.emoji} ${a.name}: *${a.desc}*`).join('\n') });
     if (top3) embed.setFooter({ text: '🏆 TOP 3 del servidor' });
     await interaction.reply({ embeds: [embed], allowedMentions: { parse: [] } });
   },
