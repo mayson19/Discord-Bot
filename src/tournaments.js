@@ -17,7 +17,7 @@ const TIERS = [
 const TYPES = Object.fromEntries(TIERS.flatMap((t) => t.types.map(([id, name]) => [id, { id, name, mult: t.mult }])));
 
 /** Puntos base según el puesto (hasta qué puesto → puntos). Después se multiplican por el del torneo. */
-const BRACKETS = [[1, 100], [3, 85], [10, 70], [25, 55], [50, 45], [100, 35], [250, 25], [500, 18], [1000, 12], [2500, 6], [5000, 3]];
+const BRACKETS = [[1, 10000], [3, 7500], [10, 5000], [25, 3000], [50, 2000], [100, 1000], [250, 600], [500, 400], [1000, 250], [2500, 120], [5000, 50]];
 const MAX_PLACE = BRACKETS.at(-1)[0];
 
 const basePoints = (place) => BRACKETS.find(([upTo]) => place <= upTo)?.[1] ?? 0;
@@ -192,7 +192,7 @@ function ranking(guildId) {
 /** Texto con el sistema de puntos (para /torneo puntos y la web). */
 function rulesText() {
   const tiers = TIERS.map((t) => `**×${t.mult.toFixed(1)}** · ${t.types.map(([, n]) => n).join(' · ')}`).join('\n');
-  const places = BRACKETS.map(([, pts], i) => `${bracketLabel(i)}: **${pts}**`).join(' · ');
+  const places = BRACKETS.map(([, pts], i) => `${bracketLabel(i)}: **${fmt(pts)}**`).join(' · ');
   return { tiers, places };
 }
 

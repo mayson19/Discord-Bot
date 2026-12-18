@@ -397,7 +397,7 @@ async function tournamentsView() {
       <section class="card"><h2>⚡ Cómo se puntúa</h2>
         <p class="sub" style="margin-top:0">Puntos = <b>puntos del puesto × multiplicador del torneo</b>. En dúos, tríos y squads cada uno se lleva los puntos.</p>
         <table class="ttable"><thead><tr><th>Multiplicador</th><th>Torneos</th></tr></thead><tbody>${d.tiers.map((t) => `<tr><td>×${t.mult.toFixed(1)}</td><td>${t.types.map((x) => esc(x.name)).join(' · ')}</td></tr>`).join('')}</tbody></table>
-        <table class="ttable" style="margin-top:14px"><thead><tr><th>Puesto</th><th>Puntos base</th></tr></thead><tbody>${d.brackets.map((b) => `<tr><td>${esc(b.label)}</td><td>${b.points}</td></tr>`).join('')}</tbody></table>
+        <table class="ttable" style="margin-top:14px"><thead><tr><th>Puesto</th><th>Puntos base</th></tr></thead><tbody>${d.brackets.map((b) => `<tr><td>${esc(b.label)}</td><td>${fmt(b.points)}</td></tr>`).join('')}</tbody></table>
         <p class="sub" style="margin-bottom:0">A partir del puesto ${fmt(d.maxPlace)} no puntúa.</p>
       </section>
     </div>
@@ -415,7 +415,7 @@ async function tournamentsView() {
     const p = Number($('#tp').value);
     const tier = d.tiers.find((t) => t.types.some((x) => x.id === $('#tt').value));
     const b = p >= 1 ? bracket(p) : null;
-    $('#tcalc').innerHTML = !p ? 'Pon el puesto para ver cuántos puntos da.' : !b ? `❌ A partir del puesto ${fmt(d.maxPlace)} no puntúa.` : `Este resultado da <b>${b.points} × ${tier.mult.toFixed(1)} = ${fmt(Math.round(b.points * tier.mult))} puntos</b> (cuando lo apruebe el staff).`;
+    $('#tcalc').innerHTML = !p ? 'Pon el puesto para ver cuántos puntos da.' : !b ? `❌ A partir del puesto ${fmt(d.maxPlace)} no puntúa.` : `Este resultado da <b>${fmt(b.points)} × ${tier.mult.toFixed(1)} = ${fmt(Math.round(b.points * tier.mult))} puntos</b> (cuando lo apruebe el staff).`;
   };
   $('#tp').oninput = calc; $('#tt').onchange = calc; calc();
   let mates = [];
