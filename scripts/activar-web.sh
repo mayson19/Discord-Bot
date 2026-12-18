@@ -75,7 +75,13 @@ if ! cloudflared tunnel info "$TUNNEL" >/dev/null 2>&1; then
 fi
 TUNNEL_ID="$(cloudflared tunnel list --name "$TUNNEL" --output json | node -e 'let s="";process.stdin.on("data",d=>s+=d).on("end",()=>console.log(JSON.parse(s)[0].id))')"
 [ -n "$TUNNEL_ID" ] || fail "No he podido leer el túnel."
-cloudflared tunnel route dns --overwrite-dns "$TUNNEL" "$HOST"
+if ! cloudflared tunnel route dns "$TUNNEL" "$HOST"; then
+  echo
+  echo "⚠️  No he creado la dirección $HOST porque ya existe algo con ese nombre en tu dominio"
+  echo "   (o ya estaba creada de una vez anterior). No he tocado nada de lo que tenías."
+  echo "   Si es de una vez anterior, no pasa nada. Si no, vuelve a ejecutar esto y elige otro nombre,"
+  echo "   por ejemplo panel.droppilotcalc.com."
+fi
 
 say "Dejando el túnel encendido 24/7…"
 sudo mkdir -p /etc/cloudflared
