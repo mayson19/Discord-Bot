@@ -106,6 +106,20 @@ Mensaje privado con un menú de secciones. Lo pueden abrir quienes tengan **Gest
 
 Todo se guarda en `data/db.json`.
 
+## Web: tabla y panel de administración
+
+El bot sirve su propia web (por ejemplo `https://bot.droppilotcalc.com`):
+
+- Se entra con Discord. Si estás en el servidor ves la tabla (temporada, semana y fichas), las partidas, las temporadas, tu perfil con logros y tus fichas. Si no estás, sale un aviso.
+- Si eres el dueño del servidor o tienes el rol de corona, sale además **🛡️ Administración**: cambiar puntos y fichas, quitar o reiniciar jugadores, crear, cerrar, anular o cancelar partidas, todos los ajustes de `/settings`, temporadas y MVP de la semana, roles y canales, anuncios, categorías privadas, copias de seguridad y el registro de lo último que ha pasado. Todo se aplica al momento en Discord.
+
+Para activarla (una vez, en el servidor):
+
+1. Developer Portal > tu aplicación > **OAuth2**: copia el **Client Secret** y en **Redirects** añade `https://TU-DIRECCION/auth/callback`.
+2. Ejecuta `scripts/activar-web.sh` (pide el secreto y la dirección, crea el túnel de Cloudflare y reinicia el bot).
+
+La web solo escucha dentro del servidor (127.0.0.1) y sale a internet por el túnel, así que no hay que abrir puertos.
+
 ## Tenerlo encendido 24/7 en un servidor (gratis con Oracle Cloud)
 
 En un servidor Linux (Ubuntu) basta con ejecutar:

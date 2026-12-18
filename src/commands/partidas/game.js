@@ -114,8 +114,58 @@ async function checkOpenGame(interaction, game) {
   return !error;
 }
 
+/**
+ * Pone el resultado de una partida abierta y hace todo lo que viene después: mensaje de resultados,
+ * votación del MVP, rol TOP 3, borrar las llamadas de equipo, mensajes privados y registro.
+ * Se usa desde el botón de Discord y desde el panel web.
+ * @param editGameMessage función para cambiar el mensaje original de la partida (opcional)
+ */
+async function finishGame(guild, channel, game, [r1, r2], byMember, editGameMessage) {
+  const before = { ranking: db.getRanking(game.guildId), top3: db.getTop3Holders(game.guildId) };
+  const { changes, winnerIdx, diff, streaks, bets: betResult } = setResult(game, r1, r2);
+  game = db.getGame(game.id);
+  const winners = game.teams[winnerIdx];
+  const losers = game.teams[1 - winnerIdx];
+  if (editGameMessage) await editGameMessage({ embeds: [gameEmbed(game)], components: [] }).catch(() => {});
+
+  const line = (uid) => `<@${uid}> **${signed(changes[uid])}** → ${db.getPoints(game.guildId, uid)} pts${streaks[uid] ? ` · 🔥 racha de ${streaks[uid]}` : ''}`;
+  const results = new EmbedBuilder()
+    .setColor(0xe8c66a)
+    .setTitle(`🏆 Gana el Team ${winnerIdx + 1} (${r1} - ${r2})`)
+    .addFields(
+      { name: '✅ Ganadores', value: winners.map(line).join('\n') },
+      { name: '❌ Perdedores', value: losers.map(line).join('\n') },
+    )
+    .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
+  if (betResult.winners.length || betResult.losers.length) {
+    const fmtc = (n) => n.toLocaleString('es-ES');
+    const won = betResult.winners.map(([u, a]) => `<@${u}> +${fmtc(a)}`).join(', ');
+    results.addFields({ name: '🎰 Apuestas', value: `${won ? `🤑 Acertaron: ${won}` : '🤑 Nadie acertó'}\n💸 Fallaron: ${betResult.losers.length}` });
+  }
+  if (channel) {
+    await channel.send({ embeds: [results], components: [rematchButtons(game)] });
+    // Votación del MVP de la partida
+    mvp.startVote(channel, game).catch((e) => console.error('[mvp]', e));
+  }
+  await syncTop3(guild);
+  cleanup(guild, game.id);
+  // Mensaje privado a cada jugador (sin hacer esperar al resto)
+  notifyPlayers(guild, db.getGame(game.id), before)
+    .then((failed) => failed && console.log(`[md] ${failed} jugador(es) con los MD cerrados en la partida #${game.id}`))
+    .catch((e) => console.error('[md]', e));
+  log(guild, {
+    title: `🏁 Resultado partida #${game.id} · ${r1} - ${r2}`,
+    text: `**Ganadores:** ${winners.map((u) => `<@${u}> ${signed(changes[u])}`).join(', ')}\n**Perdedores:** ${losers.map((u) => `<@${u}> ${signed(changes[u])}`).join(', ')}`,
+    user: byMember,
+    type: 'ok',
+  });
+  return { changes, winnerIdx };
+}
+
 module.exports = {
   data: builder,
+  finishGame,
+  gameEmbed,
   newGame,
 
   async execute(interaction) {
@@ -247,43 +297,8 @@ Con \`/fichas\` reclamas **${bets.DAILY}** gratis al día y ves el ranking.`, fl
 
     const parsed = parseResult(interaction.fields.getTextInputValue('team1'), interaction.fields.getTextInputValue('team2'));
     if (typeof parsed === 'string') return interaction.reply({ content: `❌ ${parsed}`, flags: MessageFlags.Ephemeral });
-    const [r1, r2] = parsed;
-    const before = { ranking: db.getRanking(game.guildId), top3: db.getTop3Holders(game.guildId) };
-    const { changes, winnerIdx, diff, streaks, bets: betResult } = setResult(game, r1, r2);
-    const winners = game.teams[winnerIdx];
-    const losers = game.teams[1 - winnerIdx];
-
-    // Actualiza el mensaje original de la partida y quita los botones
-    await interaction.update({ embeds: [gameEmbed(game)], components: [] });
-
-    const line = (uid) => `<@${uid}> **${signed(changes[uid])}** → ${db.getPoints(game.guildId, uid)} pts${streaks[uid] ? ` · 🔥 racha de ${streaks[uid]}` : ''}`;
-    const results = new EmbedBuilder()
-      .setColor(0xe8c66a)
-      .setTitle(`🏆 Gana el Team ${winnerIdx + 1} (${r1} - ${r2})`)
-      .addFields(
-        { name: '✅ Ganadores', value: winners.map(line).join('\n') },
-        { name: '❌ Perdedores', value: losers.map(line).join('\n') },
-      )
-      .setFooter({ text: `Partida #${game.id} · diferencia de ${diff} ronda(s)` });
-    if (betResult.winners.length || betResult.losers.length) {
-      const fmtc = (n) => n.toLocaleString('es-ES');
-      const won = betResult.winners.map(([u, a]) => `<@${u}> +${fmtc(a)}`).join(', ');
-      results.addFields({ name: '🎰 Apuestas', value: `${won ? `🤑 Acertaron: ${won}` : '🤑 Nadie acertó'}\n💸 Fallaron: ${betResult.losers.length}` });
-    }
-    await interaction.followUp({ embeds: [results], components: [rematchButtons(game)] });
-    // Votación del MVP de la partida
-    mvp.startVote(interaction.channel, db.getGame(game.id)).catch((e) => console.error('[mvp]', e));
-    await syncTop3(interaction.guild);
-    cleanup(interaction.guild, game.id);
-    // Mensaje privado a cada jugador (sin hacer esperar al resto)
-    notifyPlayers(interaction.guild, db.getGame(game.id), before)
-      .then((failed) => failed && console.log(`[md] ${failed} jugador(es) con los MD cerrados en la partida #${game.id}`))
-      .catch((e) => console.error('[md]', e));
-    log(interaction.guild, {
-      title: `🏁 Resultado partida #${game.id} · ${r1} - ${r2}`,
-      text: `**Ganadores:** ${winners.map((u) => `<@${u}> ${signed(changes[u])}`).join(', ')}\n**Perdedores:** ${losers.map((u) => `<@${u}> ${signed(changes[u])}`).join(', ')}`,
-      user: interaction.member,
-      type: 'ok',
-    });
+    // Actualiza el mensaje original de la partida (sin botones) y publica el resultado
+    await interaction.deferUpdate();
+    await finishGame(interaction.guild, interaction.channel, game, parsed, interaction.member, (payload) => interaction.editReply(payload));
   },
 };

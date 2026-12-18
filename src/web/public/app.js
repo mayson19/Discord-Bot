@@ -1,0 +1,511 @@
+'use strict';
+// Panel web de Plebeyos. Una sola página que cambia de pantalla con el #hash de la dirección.
+
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const fmt = (n) => Number(n ?? 0).toLocaleString('es-ES');
+const signed = (n) => (n > 0 ? `+${fmt(n)}` : fmt(n));
+const date = (ms) => (ms ? new Date(ms).toLocaleDateString('es-ES', { day: 'numeric', month: 'short', year: 'numeric' }) : '—');
+const ago = (ms) => {
+  const s = Math.round((Date.now() - ms) / 1000);
+  if (s < 60) return 'ahora mismo';
+  if (s < 3600) return `hace ${Math.round(s / 60)} min`;
+  if (s < 86400) return `hace ${Math.round(s / 3600)} h`;
+  return `hace ${Math.round(s / 86400)} d`;
+};
+const until = (ms) => {
+  const d = Math.max(0, Math.round((ms - Date.now()) / 86400000));
+  return d === 0 ? 'hoy' : d === 1 ? 'mañana' : `en ${d} días`;
+};
+/** Texto de Discord (**negrita**, <@id>) a HTML seguro. */
+const md = (s) => esc(s).replace(/\*\*([^*]+)\*\*/g, '<b>$1</b>').replace(/&lt;@&amp;?\d+&gt;/g, '@alguien').replace(/&lt;#\d+&gt;/g, '#canal');
+
+const av = (p, cls = '') => (p?.avatar ? `<img class="${cls}" src="${esc(p.avatar)}" alt="" loading="lazy">` : `<span class="noav ${cls}">${esc((p?.name ?? '?')[0]?.toUpperCase())}</span>`);
+const star = (n, color) => `<svg viewBox="0 0 24 24"><path fill="${color}" d="M12 1.8l2.9 6.2 6.8.8-5 4.7 1.3 6.7L12 16.9l-6 3.3 1.3-6.7-5-4.7 6.8-.8z"/></svg><span>${n}</span>`;
+
+const ICONS = {
+  home: '<path d="M3 11l9-7 9 7v9a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z"/>',
+  tabla: '<path d="M8 21h8M12 17v4M7 4h10v5a5 5 0 0 1-10 0zM17 5h3v2a3 3 0 0 1-3 3M7 5H4v2a3 3 0 0 0 3 3"/>',
+  partidas: '<rect x="2" y="7" width="20" height="11" rx="5"/><path d="M7 11v3M5.5 12.5h3M15 12h.01M18 13h.01"/>',
+  temporadas: '<rect x="3" y="5" width="18" height="16" rx="3"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+  fichas: '<circle cx="12" cy="12" r="9"/><path d="M12 7v10M9 9.5c0-1 1.3-1.8 3-1.8s3 .8 3 1.8-1.3 1.7-3 1.7-3 .8-3 1.8 1.3 1.8 3 1.8 3-.8 3-1.8"/>',
+  perfil: '<circle cx="12" cy="8" r="4"/><path d="M4 21c1.5-4 4.5-6 8-6s6.5 2 8 6"/>',
+  admin: '<path d="M12 2l8 4v6c0 5-3.5 8.5-8 10-4.5-1.5-8-5-8-10V6z"/><path d="M9 12l2 2 4-4"/>',
+};
+
+const state = { me: null, pub: null };
+
+// ------------------------------------------------------------ API
+
+async function call(path, opts = {}) {
+  const res = await fetch(path, { credentials: 'same-origin', ...opts, headers: { 'Content-Type': 'application/json', ...(opts.headers ?? {}) } });
+  const data = await res.json().catch(() => ({}));
+  if (!res.ok) throw Object.assign(new Error(data.error ?? 'Error'), { status: res.status });
+  return data;
+}
+const get = (p) => call(p);
+async function act(action, body = {}) {
+  try {
+    const r = await call(`/api/admin/do/${action}`, { method: 'POST', body: JSON.stringify(body) });
+    toast(`✅ ${r.ok}${r.warn ? `\n⚠️ ${r.warn.replace(/\*\*/g, '')}` : ''}`, !!r.warn);
+    return r;
+  } catch (e) {
+    toast(`❌ ${e.message}`, true);
+    throw e;
+  }
+}
+
+let toastTimer;
+function toast(text, err = false) {
+  const t = $('#toast');
+  t.textContent = text;
+  t.className = `toast${err ? ' err' : ''}`;
+  t.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 4200);
+}
+
+/** Ventana de confirmación. Devuelve true si se acepta. */
+function confirmBox(title, text, okLabel = 'Sí, hacerlo', danger = true) {
+  return new Promise((resolve) => {
+    const m = $('#modal');
+    m.innerHTML = `<div class="modal-box"><h3>${esc(title)}</h3><p>${md(text)}</p><div class="btns"><button class="btn ${danger ? 'danger' : 'main'}" data-ok>${esc(okLabel)}</button><button class="btn" data-no>Cancelar</button></div></div>`;
+    m.hidden = false;
+    const close = (v) => { m.hidden = true; m.innerHTML = ''; resolve(v); };
+    $('[data-ok]', m).onclick = () => close(true);
+    $('[data-no]', m).onclick = () => close(false);
+    m.onclick = (e) => { if (e.target === m) close(false); };
+  });
+}
+
+// ------------------------------------------------------------ Marco
+
+function renderNav(route) {
+  const items = [['#/', 'home', 'Inicio'], ['#/tabla', 'tabla', 'Tabla'], ['#/partidas', 'partidas', 'Partidas'], ['#/temporadas', 'temporadas', 'Temporadas'], ['#/fichas', 'fichas', 'Fichas'], [`#/perfil/${state.me.user.id}`, 'perfil', 'Mi perfil']];
+  if (state.me.isAdmin) items.push(['#/admin', 'admin', 'Administración']);
+  $('#nav').innerHTML = items.map(([href, icon, tip]) => {
+    const on = route === icon || (icon === 'home' && route === '');
+    return `<a class="nav${on ? ' on' : ''}" href="${href}" aria-label="${tip}"><svg viewBox="0 0 24 24">${ICONS[icon]}</svg><span class="tip">${tip}</span></a>`;
+  }).join('');
+  $('#logo').style.backgroundImage = state.me.guild.icon ? `url("${state.me.guild.icon}")` : '';
+  $('#side').hidden = false;
+}
+
+function header(title) {
+  const h = new Date().getHours();
+  const hi = h < 6 ? 'Buenas noches' : h < 14 ? 'Buenos días' : h < 21 ? 'Buenas tardes' : 'Buenas noches';
+  const m = state.me;
+  return `<div class="top">
+    <p class="hello">${title ? `<b>${esc(title)}</b>` : `${hi}, <b>${esc(m.member.name)}</b>`}</p>
+    <div class="grow"></div>
+    <span class="chip">🏅 <b>${fmt(m.points)}</b> pts${m.position ? ` · #${m.position}` : ''}</span>
+    <span class="chip">🪙 <b>${fmt(m.chips)}</b></span>
+    <a href="#/perfil/${m.user.id}">${m.member.avatar ? `<img class="me-av" src="${esc(m.member.avatar)}" alt="">` : av(m.member, 'me-av')}</a>
+  </div>`;
+}
+
+// ------------------------------------------------------------ Pantallas
+
+function loginView(pub) {
+  $('#side').hidden = true;
+  $('#main').innerHTML = `<div class="login"><div class="box">
+    ${pub?.botAvatar ? `<img class="bot" src="${esc(pub.botAvatar)}" alt="">` : ''}
+    <h1>${esc(pub?.guild ?? 'Plebeyos')}</h1>
+    <p>La tabla, las partidas, los MVP y las temporadas del servidor.<br>Inicia sesión con tu cuenta de Discord para entrar.</p>
+    <a class="discord" href="/auth/login"><svg viewBox="0 0 24 24"><path d="M20.3 4.4A19.8 19.8 0 0 0 15.4 3l-.6 1.3a18.4 18.4 0 0 0-5.6 0L8.6 3a19.7 19.7 0 0 0-4.9 1.4C.6 9 -.3 13.6.1 18.1a19.9 19.9 0 0 0 6 3l1.3-2a13 13 0 0 1-2-1l.5-.4a14.2 14.2 0 0 0 12.2 0l.5.4c-.6.4-1.3.7-2 1l1.3 2a19.8 19.8 0 0 0 6-3c.5-5.2-.8-9.8-3.6-13.7zM8 15.4c-1.2 0-2.2-1.1-2.2-2.4S6.8 10.6 8 10.6s2.2 1.1 2.2 2.4-1 2.4-2.2 2.4zm8 0c-1.2 0-2.2-1.1-2.2-2.4s1-2.4 2.2-2.4 2.2 1.1 2.2 2.4-1 2.4-2.2 2.4z"/></svg>Entrar con Discord</a>
+  </div></div>`;
+}
+
+function notMemberView() {
+  $('#side').hidden = true;
+  $('#main').innerHTML = `<div class="login"><div class="box">
+    ${state.me.bot.avatar ? `<img class="bot" src="${esc(state.me.bot.avatar)}" alt="">` : ''}
+    <h1>No estás en ${esc(state.me.guild.name)}</h1>
+    <p>Has entrado como <b>${esc(state.me.user.name)}</b>, pero esta cuenta no está en el servidor.<br>Entra en el servidor de Discord y vuelve a esta página.</p>
+    <a class="btn" href="/auth/logout">Usar otra cuenta</a>
+  </div></div>`;
+}
+
+function podium(rows) {
+  const colors = ['#f2b84b', '#4d8dff', '#ff3d9a'];
+  const order = [1, 0, 2];
+  return `<div class="podium">${order.map((i) => {
+    const r = rows[i];
+    if (!r) return '<div></div>';
+    return `<a class="pod p${i + 1}" href="#/perfil/${r.id}">
+      <div class="star">${star(i + 1, colors[i])}</div>
+      ${av(r)}
+      <div class="name">${esc(r.name)}</div>
+      <div class="user">@${esc(r.username ?? '')}</div>
+      <div class="pts">${fmt(r.points)} pts</div>
+      <div class="rec">${r.wins}V · ${r.losses}D${r.streak >= 3 ? ` · 🔥${r.streak}` : ''}</div>
+    </a>`;
+  }).join('')}</div>`;
+}
+
+function row(r, max, extra = '', meId) {
+  const pct = max > 0 ? Math.max(4, Math.round((Math.max(r.value, 0) / max) * 100)) : 0;
+  return `<a class="row${r.id === meId ? ' me' : ''}" href="#/perfil/${r.id}">
+    <div class="num">${star(r.pos, r.id === meId ? '#e8775f' : '#8b7bff')}</div>
+    ${av(r)}
+    <div class="who"><b>${esc(r.name)}${extra}</b><small>@${esc(r.username ?? '')}</small></div>
+    <div class="right"><b>${fmt(r.value)} ${r.unit ?? 'pts'}</b><div class="bar"><i style="width:${pct}%"></i></div></div>
+  </a>`;
+}
+
+function gameCard(g) {
+  const w = g.result ? (g.result[0] > g.result[1] ? 0 : 1) : -1;
+  const p = (x) => `<div class="p">${av(x)}<span class="${w >= 0 && g.teams[w].includes(x) ? 'win' : ''}">${esc(x.name)}</span>${x.change != null && g.status === 'terminada' ? `<span class="ch">${signed(x.change)}</span>` : ''}${g.mvp.includes(x.id) ? ' ⭐' : ''}</div>`;
+  const label = { abierta: '🟢 En juego', terminada: '✅ Terminada', anulada: '🚫 Anulada', cancelada: '✖ Cancelada' }[g.status];
+  return `<div class="game"><div class="gh"><span>#${g.id} · ${g.format}s${g.mode === 'equilibrado' ? ' · ⚖️' : ''}</span><span>${label} · ${ago(g.finishedAt ?? g.createdAt)}</span></div>
+    <div class="teams"><div class="t">${g.teams[0].map(p).join('')}</div><div class="score">${g.result ? `${g.result[0]} - ${g.result[1]}` : 'vs'}</div><div class="t">${g.teams[1].map(p).join('')}</div></div></div>`;
+}
+
+async function homeView() {
+  const [lb, games] = await Promise.all([get('/api/leaderboard'), get('/api/games?limit=4')]);
+  const m = state.me;
+  const myProf = await get(`/api/profile/${m.user.id}`);
+  const total = myProf.wins + myProf.losses;
+  const pct = total ? myProf.wins / total : 0;
+  const C = 2 * Math.PI * 88;
+  const unlocked = myProf.achievements.filter((a) => a.unlocked).length;
+  $('#main').innerHTML = `${header()}
+  <div class="grid g-home">
+    <div class="grid" style="align-content:start">
+      <section class="hero">
+        <div class="tags"><span class="tag">🔥 Temporada ${lb.season.number}</span><span class="tag dark">${fmt(m.guild.members)} miembros</span></div>
+        <h1>${esc(m.guild.name)}</h1>
+        <p>Partidas de 2s a 10s, apuestas con fichas, MVP de cada partida y de la semana, logros y una temporada nueva cada mes. Todo lo que pasa en el Discord, aquí.</p>
+        <div class="stats"><span>🎮 <b>${fmt(lb.games)}</b> partidas</span><span>👥 <b>${fmt(lb.rows.length)}</b> jugadores</span>${lb.season.endsAt ? `<span>⏳ Acaba <b>${until(lb.season.endsAt)}</b></span>` : ''}</div>
+        ${m.bot.avatar ? `<img class="bot" src="${esc(m.bot.avatar)}" alt="">` : ''}
+      </section>
+      <section class="card"><h2>🏆 Top de la temporada <a href="#/tabla">Ver tabla →</a></h2>${lb.rows.length ? podium(lb.rows) : '<div class="empty">Todavía no hay nadie en la tabla.</div>'}</section>
+      <section><h2 style="font-size:19px;margin:6px 0 14px;display:flex;justify-content:space-between">Últimas partidas <a class="see" href="#/partidas">Ver todas</a></h2>
+        <div class="games">${games.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div></section>
+    </div>
+    <div class="grid" style="align-content:start">
+      <section class="card ring-card"><h2>Tu estadística <a href="#/perfil/${m.user.id}">→</a></h2>
+        <div class="ring"><svg viewBox="0 0 200 200"><defs><linearGradient id="rg" x1="0" x2="1"><stop offset="0" stop-color="#ffd1a6"/><stop offset=".5" stop-color="#e8775f"/><stop offset="1" stop-color="#8b7bff"/></linearGradient></defs>
+          <circle cx="100" cy="100" r="88" fill="none" stroke="rgba(255,255,255,.08)" stroke-width="16"/>
+          <circle cx="100" cy="100" r="88" fill="none" stroke="url(#rg)" stroke-width="16" stroke-linecap="round" stroke-dasharray="${C * pct} ${C}"/></svg>
+          <div class="in"><small>Victorias</small><b>${Math.round(pct * 100)}%</b><small>${myProf.wins}V · ${myProf.losses}D</small></div></div>
+        <div class="trio">
+          <div><span class="e" style="background:#c4524a">🏅</span><b>${myProf.position ? `#${myProf.position}` : '—'}</b><small>puesto</small></div>
+          <div><span class="e" style="background:#f2e2b0">⭐</span><b>${myProf.mvp}</b><small>MVP</small></div>
+          <div><span class="e" style="background:#8b7bff">🔥</span><b>${myProf.streak.best}</b><small>mejor racha</small></div>
+        </div>
+      </section>
+      <div class="mini">
+        <a href="#/temporadas"><span class="ic">🗓️</span><span class="t">Temporada ${lb.season.number}<small>${lb.season.endsAt ? `Se cierra ${until(lb.season.endsAt)}` : 'Cierre manual'}</small></span><span class="arr">›</span></a>
+        <a href="${lb.weekly ? `#/perfil/${lb.weekly.id}` : '#/temporadas'}"><span class="ic">⭐</span><span class="t">MVP de la semana<small>${lb.weekly ? `${esc(lb.weekly.name)} · +${fmt(lb.weekly.points)}` : 'Se elige el domingo a las 21:00'}</small></span><span class="arr">›</span></a>
+        <a href="#/perfil/${m.user.id}"><span class="ic">🏅</span><span class="t">Tus logros<small>${unlocked} de ${myProf.achievements.length} conseguidos</small></span><span class="arr">›</span></a>
+        <a href="#/fichas"><span class="ic">🪙</span><span class="t">Tus fichas<small>${fmt(myProf.chips.balance)} · ${myProf.chips.won} apuestas ganadas</small></span><span class="arr">›</span></a>
+      </div>
+    </div>
+  </div>`;
+}
+
+async function tableView(mode = 'puntos') {
+  const meId = state.me.user.id;
+  let rows;
+  let title;
+  if (mode === 'fichas') {
+    rows = (await get('/api/chips')).map((r) => ({ ...r, value: r.balance, unit: '🪙', points: r.balance, wins: 0, losses: 0 }));
+    title = 'Los más ricos en fichas';
+  } else {
+    const lb = await get('/api/leaderboard');
+    rows = lb.rows.map((r) => ({ ...r, value: mode === 'semana' ? r.week : r.points }));
+    if (mode === 'semana') rows = rows.filter((r) => r.week !== 0).sort((a, b) => b.week - a.week).map((r, i) => ({ ...r, pos: i + 1, points: r.week }));
+    title = mode === 'semana' ? 'Puntos ganados en los últimos 7 días' : `Temporada ${lb.season.number}`;
+  }
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  const mine = rows.find((r) => r.id === meId);
+  const extra = (r) => (mode === 'puntos' && r.streak >= 3 ? `<span class="pill up">🔥 ${r.streak}</span>` : mode === 'puntos' && r.week ? `<span class="pill ${r.week > 0 ? 'up' : 'down'}">${signed(r.week)} esta semana</span>` : '');
+  $('#main').innerHTML = `${header()}
+    <h1 class="title">🏆 Leaderboard</h1><p class="sub">${esc(title)}</p>
+    <div class="tabs">${[['puntos', 'Temporada'], ['semana', 'Esta semana'], ['fichas', 'Fichas']].map(([k, l]) => `<button data-t="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
+    ${rows.length ? podium(rows) : '<div class="empty">Todavía no hay nadie aquí.</div>'}
+    <div class="rows">${rows.slice(3).map((r) => row(r, max, extra(r), meId)).join('')}</div>
+    ${mine && mine.pos > 3 ? `<div class="sticky-me">${row(mine, max, '', meId)}</div>` : ''}`;
+  $$('.tabs button').forEach((b) => { b.onclick = () => tableView(b.dataset.t).catch(showError); });
+}
+
+async function gamesView() {
+  const games = await get('/api/games?limit=60');
+  $('#main').innerHTML = `${header()}<h1 class="title">🎮 Partidas</h1><p class="sub">Las últimas ${games.length} partidas del servidor</p>
+    <div class="games">${games.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div>`;
+}
+
+async function seasonsView() {
+  const s = await get('/api/seasons');
+  const medal = ['🥇', '🥈', '🥉'];
+  $('#main').innerHTML = `${header()}<h1 class="title">🗓️ Temporadas</h1>
+    <p class="sub">Temporada ${s.number} · empezó el ${date(s.startedAt)}${s.endsAt ? ` · se cierra ${until(s.endsAt)}` : ''}. Al cerrar, el podio se guarda aquí y la tabla vuelve a 0.</p>
+    <div class="grid g-home">
+      <section class="card"><h2>👑 Campeones</h2>${s.history.length ? `<div class="list">${s.history.map((h) => `<div class="li"><b style="width:44px">T${h.number}</b><div class="grow">${h.podium.map((p, i) => `<a href="#/perfil/${p.id}">${medal[i]} <b>${esc(p.name)}</b> <small style="display:inline">${fmt(p.points)} pts</small></a>`).join('  ·  ')}<small>${date(h.startedAt)} → ${date(h.endedAt)} · ${fmt(h.games)} partidas</small></div></div>`).join('')}</div>` : '<div class="empty">Esta es la primera temporada. ¡A por ella!</div>'}</section>
+      <section class="card"><h2>⭐ MVP de la semana</h2>${s.weekly.length ? `<div class="list">${s.weekly.map((w) => `<a class="li" href="#/perfil/${w.player.id}">${av(w.player)}<div class="grow"><b>${esc(w.player.name)}</b><small>${date(w.at)}</small></div><b>+${fmt(w.points)}</b></a>`).join('')}</div>` : '<div class="empty">Se elige cada domingo a las 21:00.</div>'}</section>
+    </div>`;
+}
+
+async function profileView(id) {
+  const p = await get(`/api/profile/${id}`);
+  const total = p.wins + p.losses;
+  const medal = ['👑', '🥈', '🥉'];
+  $('#main').innerHTML = `${header()}<div class="prof">
+    <section class="card who">${av(p.player)}<h2>${esc(p.player.name)}</h2><p class="sub">@${esc(p.player.username ?? '')}${p.player.inServer ? '' : ' · ya no está en el servidor'}</p>
+      ${p.titles.length ? `<div class="picked" style="justify-content:center">${p.titles.map((t) => `<span>${medal[t.place - 1]} T${t.season}</span>`).join('')}</div>` : ''}
+      <div class="kv" style="margin-top:18px"><div><small>Puntos</small><b>${fmt(p.points)}</b></div><div><small>Puesto</small><b>${p.position ? `#${p.position}` : '—'}</b></div></div>
+    </section>
+    <div class="grid">
+      <section class="card"><h2>📊 Estadísticas</h2><div class="kv">
+        <div><small>Récord</small><b>${p.wins}V · ${p.losses}D</b></div>
+        <div><small>Victorias</small><b>${total ? Math.round((p.wins / total) * 100) : 0}%</b></div>
+        <div><small>Racha actual</small><b>${p.streak.current ? `${p.streak.won ? '🔥' : '💀'} ${p.streak.current}` : '—'}</b></div>
+        <div><small>Mejor racha</small><b>${p.streak.best}</b></div>
+        <div><small>MVP</small><b>⭐ ${p.mvp}</b></div>
+        <div><small>MVP semanal</small><b>📅 ${p.weekly}</b></div>
+        <div><small>Fichas</small><b>🪙 ${fmt(p.chips.balance)}</b></div>
+        <div><small>Apuestas</small><b>${p.chips.won}✅ ${p.chips.lost}❌</b></div>
+      </div></section>
+      <section class="card"><h2>🏅 Logros · ${p.achievements.filter((a) => a.unlocked).length}/${p.achievements.length}</h2>
+        <div class="ach">${p.achievements.map((a) => `<div class="${a.unlocked ? '' : 'off'}"><span class="em">${a.emoji}</span><span><b>${esc(a.name)}</b><small>${esc(a.desc)}</small></span></div>`).join('')}</div></section>
+      <section class="card"><h2>📜 Últimas partidas</h2>${p.last.length ? `<div class="list">${p.last.map((g) => `<div class="li"><b style="width:28px">${g.won ? '✅' : '❌'}</b><div class="grow"><b>${g.score[0]} - ${g.score[1]}</b> · ${g.format}s${g.mvp ? ' · ⭐ MVP' : ''}<small>#${g.id} · ${ago(g.at)}</small></div><b class="${g.change > 0 ? 'win' : ''}">${g.change != null ? signed(g.change) : ''}</b></div>`).join('')}</div>` : '<div class="empty">Esta temporada todavía no ha jugado.</div>'}</section>
+    </div></div>`;
+}
+
+// ------------------------------------------------------------ Administración
+
+const admin = { tab: 'resumen', data: null, picked: [] };
+
+/** Buscador de miembros. onPick(miembro) */
+function memberSearch(container, onPick, placeholder = 'Buscar jugador por nombre…') {
+  container.innerHTML = `<input class="in" placeholder="${esc(placeholder)}"><div class="list search-res" style="margin-top:8px"></div>`;
+  const input = $('input', container);
+  const res = $('.search-res', container);
+  let timer;
+  input.oninput = () => {
+    clearTimeout(timer);
+    timer = setTimeout(async () => {
+      if (!input.value.trim()) { res.innerHTML = ''; return; }
+      const list = await get(`/api/admin/members?q=${encodeURIComponent(input.value.trim())}`).catch(() => []);
+      res.innerHTML = list.map((m) => `<button class="li btn" style="text-align:left" data-id="${m.id}">${av(m)}<span class="grow"><b>${esc(m.name)}</b><small>@${esc(m.username)} · ${fmt(m.points)} pts</small></span></button>`).join('') || '<div class="empty">Nadie con ese nombre.</div>';
+      $$('button', res).forEach((b) => { b.onclick = () => { onPick(list.find((m) => m.id === b.dataset.id)); input.value = ''; res.innerHTML = ''; }; });
+    }, 250);
+  };
+}
+
+const opt = (list, selected, none) => `${none ? `<option value="">${esc(none)}</option>` : ''}${list.map((x) => `<option value="${x.id}" ${[].concat(selected).includes(x.id) ? 'selected' : ''}>${esc(x.parent ? `${x.parent} › ` : '')}${esc(x.name)}</option>`).join('')}`;
+
+async function adminView(tab = admin.tab) {
+  admin.tab = tab;
+  admin.data = await get('/api/admin/state');
+  const d = admin.data;
+  const tabs = [['resumen', '📋 Resumen'], ['jugadores', '👥 Jugadores'], ['partidas', '🎮 Partidas'], ['puntos', '🎯 Puntos'], ['extras', '✨ Temporadas y extras'], ['roles', '🛡️ Roles y canales'], ['anuncios', '📣 Anuncios'], ['categorias', '🔒 Categorías'], ['copias', '💾 Copias']];
+  $('#main').innerHTML = `${header()}<h1 class="title">🛡️ Administración</h1><p class="sub">Todo lo del bot y de <b>/settings</b>, desde aquí. Lo que cambies se aplica al momento en Discord y queda en el registro.</p>
+    <div class="tabs">${tabs.map(([k, l]) => `<button data-t="${k}" class="${k === tab ? 'on' : ''}">${l}</button>`).join('')}</div><div id="adm"></div>`;
+  $$('.tabs button').forEach((b) => { b.onclick = () => adminView(b.dataset.t).catch(showError); });
+  await Promise.resolve(ADMIN_TABS[tab]($('#adm'), d)).catch(showError);
+}
+
+const reload = () => adminView(admin.tab).catch(showError);
+
+const ADMIN_TABS = {
+  resumen(el, d) {
+    const colors = { info: '#c49a95', ok: '#4ade80', warn: '#f2b84b', danger: '#ff6b6b' };
+    el.innerHTML = `<div class="grid g-home">
+      <section class="card"><h2>🕑 Últimas acciones</h2><div class="list act">${d.activity.map((a) => `<div class="li"><span class="dot" style="background:${colors[a.type]}"></span><div class="grow"><b>${md(a.title)}</b>${a.text ? `<small>${md(a.text).replace(/\n/g, '<br>')}</small>` : ''}<small>${ago(a.at)}${a.by ? ` · ${esc(a.by)}` : ''}</small></div></div>`).join('') || '<div class="empty">Todavía no hay nada.</div>'}</div></section>
+      <div class="grid" style="align-content:start">
+        <section class="card"><h2>⚡ Rápido</h2><div class="btns">
+          <button class="btn" data-a="top3Sync">🏆 Repartir TOP 3</button>
+          <button class="btn" data-a="panelsRefresh">🔧 Revisar canales y paneles</button>
+          <button class="btn" data-a="backupSend">💾 Copia ahora</button>
+        </div></section>
+        <section class="card"><h2>ℹ️ Estado</h2><div class="list">
+          <div class="li"><div class="grow">Temporada</div><b>${d.season}</b></div>
+          <div class="li"><div class="grow">Partidas abiertas</div><b>${d.open.length}</b></div>
+          <div class="li"><div class="grow">Categorías privadas</div><b>${d.zones.length}</b></div>
+          <div class="li"><div class="grow">Última copia</div><b>${d.lastBackupAt ? ago(d.lastBackupAt) : '—'}</b></div>
+          <div class="li"><div class="grow">Bienvenidas</div><b>${d.membersIntent ? '🟢' : '⚠️ falta el intent'}</b></div>
+        </div></section>
+      </div></div>`;
+    $$('[data-a]', el).forEach((b) => { b.onclick = () => act(b.dataset.a).then(reload, () => {}); });
+  },
+
+  jugadores(el) {
+    el.innerHTML = `<div class="grid g-home">
+      <section class="card"><h2>✏️ Editar a un jugador</h2><div id="ps"></div><div id="pe" style="margin-top:16px"></div></section>
+      <section class="card"><h2>🔄 Reiniciar a varios</h2><p class="sub">Pone a 0 sus puntos y estadísticas de esta temporada (los logros y el historial se mantienen). Antes se hace una copia.</p>
+        <div id="ms"></div><div class="picked" id="picked" style="margin:12px 0"></div><button class="btn danger" id="rp">Reiniciar a los elegidos</button></section></div>`;
+    memberSearch($('#ps', el), async (m) => {
+      const prof = await get(`/api/profile/${m.id}`);
+      $('#pe', el).innerHTML = `<div class="li">${av(m)}<div class="grow"><b>${esc(m.name)}</b><small>${fmt(prof.points)} pts · ${prof.wins}V ${prof.losses}D · 🪙 ${fmt(prof.chips.balance)}</small></div></div>
+        <div class="form two" style="margin-top:14px">
+          <label class="f">Puntos exactos<input class="in" type="number" id="pv" value="${prof.points}"></label>
+          <label class="f">Sumar o restar<input class="in" type="number" id="pd" placeholder="Ej: 200 o -200"></label>
+          <label class="f">Fichas<input class="in" type="number" id="cv" value="${prof.chips.balance}" min="0"></label>
+        </div>
+        <div class="btns" style="margin-top:14px"><button class="btn main" id="sv">Guardar puntos</button><button class="btn" id="sc">Guardar fichas</button><button class="btn danger" id="rm">Quitar de la tabla</button><a class="btn" href="#/perfil/${m.id}">Ver perfil</a></div>`;
+      $('#sv', el).onclick = () => {
+        const delta = $('#pd', el).value.trim();
+        act('points', delta ? { userId: m.id, delta: Number(delta) } : { userId: m.id, value: Number($('#pv', el).value) }).catch(() => {});
+      };
+      $('#sc', el).onclick = () => act('chips', { userId: m.id, value: Number($('#cv', el).value) }).catch(() => {});
+      $('#rm', el).onclick = async () => { if (await confirmBox('Quitar de la tabla', `Se quitará a **${m.name}** del ranking y perderá sus puntos.`)) act('removePlayer', { userId: m.id }).catch(() => {}); };
+    });
+    const picked = [];
+    const draw = () => { $('#picked', el).innerHTML = picked.map((m, i) => `<span data-i="${i}">${esc(m.name)} ✕</span>`).join('') || '<small class="sub">Nadie elegido</small>'; $$('#picked span', el).forEach((s) => { s.onclick = () => { picked.splice(Number(s.dataset.i), 1); draw(); }; }); };
+    draw();
+    memberSearch($('#ms', el), (m) => { if (!picked.some((x) => x.id === m.id)) picked.push(m); draw(); }, 'Añadir jugador…');
+    $('#rp', el).onclick = async () => {
+      if (!picked.length) return toast('Elige a alguien primero.', true);
+      if (await confirmBox(`Reiniciar a ${picked.length}`, `Puntos y estadísticas a 0 para: **${picked.map((m) => m.name).join(', ')}**`)) act('resetPlayers', { userIds: picked.map((m) => m.id) }).then(() => { picked.length = 0; draw(); }, () => {});
+    };
+  },
+
+  async partidas(el, d) {
+    const recent = (await get('/api/games?limit=25')).filter((g) => g.status !== 'abierta');
+    const resultForm = (g) => `<div class="btns" style="margin-top:10px"><input class="in" style="width:80px" type="number" min="0" data-r1="${g.id}" value="${g.result?.[0] ?? ''}" placeholder="T1"><input class="in" style="width:80px" type="number" min="0" data-r2="${g.id}" value="${g.result?.[1] ?? ''}" placeholder="T2">
+      <button class="btn main sm" data-res="${g.id}">${g.status === 'abierta' ? 'Poner resultado' : g.status === 'anulada' ? 'Restaurar' : 'Corregir'}</button>
+      ${g.status === 'abierta' ? `<button class="btn danger sm" data-cancel="${g.id}">Cancelar</button>` : ''}${g.status === 'terminada' ? `<button class="btn danger sm" data-void="${g.id}">Anular</button>` : ''}</div>`;
+    el.innerHTML = `<section class="card"><h2>➕ Crear partida</h2><p class="sub">Se publica en #crear-partida con sus botones, igual que si la creas en Discord.</p>
+        <div class="form two"><label class="f">Formato<select class="in" id="gf">${[2, 4, 6, 8, 10].map((n) => `<option value="${n}" ${n === 4 ? 'selected' : ''}>${n}s · ${n / 2} vs ${n / 2}</option>`).join('')}</select></label>
+        <label class="f">Equipos<select class="in" id="gm"><option value="aleatorio">🎲 Aleatorios</option><option value="equilibrado">⚖️ Equilibrados por puntos</option></select></label></div>
+        <div id="gs" style="margin-top:14px"></div><div class="picked" id="gp" style="margin:12px 0"></div><button class="btn main" id="gc">Crear partida</button></section>
+      <h2 style="margin:26px 0 14px">🟢 Abiertas</h2><div class="games">${d.open.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">No hay partidas abiertas.</div>'}</div>
+      <h2 style="margin:26px 0 14px">📜 Terminadas (corregir o anular)</h2><div class="games">${recent.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">Sin partidas.</div>'}</div>`;
+    const players = [];
+    const draw = () => { $('#gp', el).innerHTML = `${players.map((m, i) => `<span data-i="${i}">${esc(m.name)} ✕</span>`).join('')}<small class="sub" style="margin:6px">${players.length}/${$('#gf', el).value}</small>`; $$('#gp span', el).forEach((s) => { s.onclick = () => { players.splice(Number(s.dataset.i), 1); draw(); }; }); };
+    draw();
+    $('#gf', el).onchange = draw;
+    memberSearch($('#gs', el), (m) => { if (!players.some((x) => x.id === m.id)) players.push(m); draw(); }, 'Añadir jugador…');
+    $('#gc', el).onclick = () => act('gameCreate', { format: Number($('#gf', el).value), mode: $('#gm', el).value, players: players.map((m) => m.id) }).then(reload, () => {});
+    $$('[data-res]', el).forEach((b) => { b.onclick = () => act('gameResult', { gameId: Number(b.dataset.res), r1: Number($(`[data-r1="${b.dataset.res}"]`, el).value), r2: Number($(`[data-r2="${b.dataset.res}"]`, el).value) }).then(reload, () => {}); });
+    $$('[data-cancel]', el).forEach((b) => { b.onclick = async () => { if (await confirmBox('Cancelar partida', 'Se cancela y se devuelven las fichas apostadas.')) act('gameCancel', { gameId: Number(b.dataset.cancel) }).then(reload, () => {}); }; });
+    $$('[data-void]', el).forEach((b) => { b.onclick = async () => { if (await confirmBox('Anular partida', 'Se devuelven los puntos, el bonus del MVP y las fichas, y deja de contar.')) act('gameVoid', { gameId: Number(b.dataset.void) }).then(reload, () => {}); }; });
+  },
+
+  puntos(el, d) {
+    const c = d.config;
+    const f = (k, l) => `<label class="f">${l}<input class="in" type="number" data-k="${k}" value="${c[k]}"></label>`;
+    el.innerHTML = `<section class="card"><h2>🎯 Valores de puntos</h2><div class="form two">
+      ${f('winPoints', 'Por ganar')}${f('lossPoints', 'Se restan por perder')}${f('roundPoints', 'Por cada ronda de diferencia')}
+      ${f('streakFrom', 'Racha: victorias seguidas para el bonus')}${f('streakBonus', 'Racha: puntos extra (0 = no)')}${f('mvpBonus', 'Bonus del MVP de la partida')}</div>
+      <div class="btns" style="margin-top:16px"><button class="btn main" id="sp">Guardar</button></div></section>
+      <section class="card" style="margin-top:20px"><h2>⚠️ Reiniciar toda la tabla</h2><p class="sub">Todos los puntos y estadísticas de la temporada a 0. Los logros y el historial se mantienen. Antes se hace una copia.</p><button class="btn danger" id="ra">Reiniciar toda la tabla</button></section>`;
+    $('#sp', el).onclick = () => act('config', { changes: Object.fromEntries($$('[data-k]', el).map((i) => [i.dataset.k, Number(i.value)])) }).then(reload, () => {});
+    $('#ra', el).onclick = async () => { if (await confirmBox('Reiniciar toda la tabla', 'Se pondrán a 0 los puntos y estadísticas de **todos**.')) act('resetAll').then(reload, () => {}); };
+  },
+
+  extras(el, d) {
+    const c = d.config;
+    const sw = (k, t, s) => `<label class="switch"><span><b>${t}</b><small>${s}</small></span><input type="checkbox" data-sw="${k}" ${c[k] ? 'checked' : ''}></label>`;
+    el.innerHTML = `<div class="grid g-home"><section class="card"><h2>✨ Activar y desactivar</h2><div class="list">
+      ${sw('seasonsAuto', '🗓️ Temporada mensual', 'El día 1 de cada mes se guarda el podio y la tabla vuelve a 0')}
+      ${sw('betsEnabled', '🎰 Apuestas con fichas', 'Botones de apostar en cada partida')}
+      ${sw('welcomeEnabled', '👋 Bienvenidas con imagen', d.membersIntent ? 'Cuando entra alguien nuevo' : '⚠️ Falta activar Server Members Intent en el Developer Portal')}</div>
+      <label class="f" style="margin-top:14px">Canal de bienvenidas<select class="in" id="wc">${opt(d.channels, c.welcomeChannel, '— ninguno —')}</select></label></section>
+      <div class="grid" style="align-content:start"><section class="card"><h2>🏁 Temporada ${d.season}</h2><p class="sub">Cerrarla ahora: se guarda el podio, se anuncia en el salón de la fama, el primero se lleva el rol de campeón y la tabla vuelve a 0.</p><button class="btn danger" id="cs">Cerrar temporada ahora</button></section>
+      <section class="card"><h2>⭐ MVP de la semana</h2><p class="sub">Se elige solo cada domingo a las 21:00. Con este botón lo eliges ya (cuentan los últimos 7 días).</p><button class="btn" id="wa">Elegir MVP de la semana ya</button></section></div></div>`;
+    $$('[data-sw]', el).forEach((i) => { i.onchange = () => act('config', { changes: { [i.dataset.sw]: i.checked } }).catch(() => { i.checked = !i.checked; }); });
+    $('#wc', el).onchange = (e) => act('config', { changes: { welcomeChannel: e.target.value || null } }).catch(() => {});
+    $('#cs', el).onclick = async () => { if (await confirmBox(`Cerrar la temporada ${d.season}`, 'Se guarda el podio y **toda la tabla vuelve a 0**.')) act('seasonClose').then(reload, () => {}); };
+    $('#wa', el).onclick = () => act('weeklyAward').then(reload, () => {});
+  },
+
+  roles(el, d) {
+    const c = d.config;
+    const multi = (k, l, s) => `<label class="f">${l}<select class="in" multiple data-multi="${k}">${opt(d.roles, c[k] ?? [])}</select><small>${s}</small></label>`;
+    const one = (k, l, list, none) => `<label class="f">${l}<select class="in" data-one="${k}">${opt(list, c[k], none)}</select></label>`;
+    el.innerHTML = `<section class="card"><h2>🛡️ Roles</h2><p class="sub">Mantén pulsado Ctrl (o Cmd) para elegir varios.</p><div class="form two">
+      ${multi('staffRoles', 'Staff', 'Abren /settings (sin tocar puntos)')}${multi('callRoles', 'Jefes', 'Todos los comandos menos /settings')}
+      ${multi('playerRoles', 'Crean partidas', 'Vacío = todo el mundo')}${multi('managerRoles', 'Gestionan cualquier partida', 'Resultados, cancelar, revanchas')}
+      ${one('top3Role', '🏆 Rol TOP 3', d.roles, '— desactivado —')}${one('crownRole', '👑 Corona (solo el dueño)', d.roles, '— solo el dueño —')}</div>
+      <div class="btns" style="margin-top:16px"><button class="btn main" id="sr">Guardar roles</button></div></section>
+      <section class="card" style="margin-top:20px"><h2>📺 Canales</h2><div class="form two">
+      ${one('gamesChannel', '🎮 #crear-partida', d.channels)}${one('hallChannel', '🏆 Salón de la fama', d.channels)}
+      ${one('logChannel', '📋 Registro (privado)', d.channels)}${one('backupChannel', '💾 Copias (privado)', d.channels)}</div>
+      <div class="btns" style="margin-top:16px"><button class="btn main" id="sch">Guardar canales</button></div></section>`;
+    const values = (sel) => Object.fromEntries($$(sel, el).map((s) => [s.dataset.multi ?? s.dataset.one, s.multiple ? $$('option:checked', s).map((o) => o.value) : (s.value || null)]));
+    $('#sr', el).onclick = () => {
+      const changes = values('[data-multi], [data-one="top3Role"], [data-one="crownRole"]');
+      if (changes.crownRole === c.crownRole) delete changes.crownRole;
+      act('config', { changes }).then(reload, () => {});
+    };
+    $('#sch', el).onclick = () => act('config', { changes: values('[data-one$="Channel"]') }).then(reload, () => {});
+  },
+
+  anuncios(el, d) {
+    el.innerHTML = `<section class="card"><h2>📣 Publicar como el bot</h2><div class="form">
+      <label class="f">Canal<select class="in" id="ac">${opt(d.channels, d.config.gamesChannel)}</select></label>
+      <label class="f">Título<input class="in" id="at" maxlength="256" placeholder="Ej: ¡Torneo este sábado!"></label>
+      <label class="f">Texto<textarea class="in" id="ax" maxlength="4000" placeholder="Puedes usar **negrita** como en Discord"></textarea></label>
+      <div class="form two"><label class="f">Color<input class="in" type="color" id="acol" value="#e8c66a" style="height:46px"></label>
+      <label class="switch"><span><b>Mencionar a @everyone</b><small>Avisa a todo el servidor</small></span><input type="checkbox" id="ap"></label></div>
+      <div class="btns"><button class="btn main" id="as">Publicar</button></div></div></section>`;
+    $('#as', el).onclick = async () => {
+      const body = { channelId: $('#ac', el).value, title: $('#at', el).value, text: $('#ax', el).value, color: $('#acol', el).value, ping: $('#ap', el).checked };
+      if (body.ping && !(await confirmBox('¿Mencionar a todos?', 'Se avisará a **todo el servidor**.', 'Publicar', false))) return;
+      act('announce', body).then(() => { $('#at', el).value = ''; $('#ax', el).value = ''; }, () => {});
+    };
+  },
+
+  categorias(el, d) {
+    el.innerHTML = `<section class="card"><h2>🔒 Categorías privadas (#crear-calls)</h2>${d.zones.length ? `<div class="list">${d.zones.map((z) => `<div class="li">${av(z.owner)}<div class="grow"><b>${esc(z.name)}</b><small>De ${esc(z.owner.name)} · ${z.guests} con acceso · ${z.readers} lectores</small></div><button class="btn danger sm" data-z="${z.id}">Cerrar y borrar</button></div>`).join('')}</div>` : '<div class="empty">No hay ninguna abierta.</div>'}</section>`;
+    $$('[data-z]', el).forEach((b) => { b.onclick = async () => { if (await confirmBox('Cerrar categoría', 'Se borran sus canales y sus roles.')) act('zoneClose', { zoneId: b.dataset.z }).then(reload, () => {}); }; });
+  },
+
+  copias(el, d) {
+    el.innerHTML = `<div class="grid g-home"><section class="card"><h2>💾 Copias de seguridad</h2><p class="sub">El bot hace una copia al día en el canal de copias. Última: ${d.lastBackupAt ? ago(d.lastBackupAt) : 'ninguna'}.</p>
+      <div class="btns"><a class="btn main" href="/api/admin/backup">⬇️ Descargar copia ahora</a><button class="btn" id="bs">Mandar copia al canal</button></div></section>
+      <section class="card"><h2>♻️ Restaurar</h2><p class="sub">Sube un archivo de copia. Se sustituyen los puntos, partidas y ajustes por los de la copia (antes se guarda una copia de lo actual).</p>
+      <input class="in" type="file" id="rf" accept=".json,application/json"><div class="btns" style="margin-top:12px"><button class="btn danger" id="rr">Restaurar</button></div></section></div>`;
+    $('#bs', el).onclick = () => act('backupSend').then(reload, () => {});
+    $('#rr', el).onclick = async () => {
+      const file = $('#rf', el).files[0];
+      if (!file) return toast('Elige un archivo primero.', true);
+      let data;
+      try { data = JSON.parse(await file.text()); } catch { return toast('❌ Ese archivo no es una copia válida.', true); }
+      const games = Object.keys(data.games ?? {}).length;
+      if (await confirmBox('Restaurar copia', `La copia tiene **${games} partidas**. Se sustituirá todo lo actual.`)) act('restore', { data }).then(reload, () => {});
+    };
+  },
+};
+
+// ------------------------------------------------------------ Rutas
+
+function showError(e) {
+  if (e.status === 401) return loginView(state.pub);
+  $('#main').innerHTML = `<div class="empty">❌ ${esc(e.message)}</div>`;
+}
+
+async function route() {
+  const [, page, arg] = location.hash.replace(/^#\/?/, '/').split('/');
+  window.scrollTo(0, 0);
+  renderNav(page || '');
+  if (page === 'perfil' && arg === state.me.user.id) renderNav('perfil');
+  try {
+    if (!page) return await homeView();
+    if (page === 'tabla') return await tableView();
+    if (page === 'fichas') return await tableView('fichas');
+    if (page === 'partidas') return await gamesView();
+    if (page === 'temporadas') return await seasonsView();
+    if (page === 'perfil') return await profileView(arg || state.me.user.id);
+    if (page === 'admin' && state.me.isAdmin) return await adminView();
+    location.hash = '#/';
+  } catch (e) {
+    showError(e);
+  }
+}
+
+(async () => {
+  state.pub = await get('/api/public').catch(() => null);
+  try {
+    state.me = await get('/api/me');
+  } catch (e) {
+    return e.status === 401 ? loginView(state.pub) : showError(e);
+  }
+  if (!state.me.inServer) return notMemberView();
+  window.addEventListener('hashchange', route);
+  route();
+})();

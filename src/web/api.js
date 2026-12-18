@@ -1,0 +1,377 @@
+// API del panel web. Todo pasa por aquí: lo que se ve (tabla, perfiles, partidas…) y lo que puede cambiar la corona.
+const { EmbedBuilder, ChannelType } = require('discord.js');
+const db = require('../db');
+const { isCrown, canOpenSettings, isJefe } = require('../permissions');
+const { setResult, voidGame } = require('../games');
+const { syncTop3 } = require('../top3');
+const { log } = require('../log');
+const { sendBackup } = require('../backup');
+const { streaks } = require('../stats');
+const { ACHIEVEMENTS, playerSummary } = require('../achievements');
+const hall = require('../hall');
+const bets = require('../bets');
+
+class HttpError extends Error {
+  constructor(status, message) { super(message); this.status = status; }
+}
+const fail = (status, message) => { throw new HttpError(status, message); };
+
+// ------------------------------------------------------------ Nombres y fotos
+
+const people = new Map(); // id -> { data, at }
+const avatarOf = (user, member) => member?.displayAvatarURL?.({ size: 128, extension: 'png' }) ?? user?.displayAvatarURL?.({ size: 128, extension: 'png' }) ?? null;
+
+async function who(guild, id) {
+  const hit = people.get(id);
+  if (hit && Date.now() - hit.at < 10 * 60 * 1000) return hit.data;
+  const member = guild.members.cache.get(id) ?? await guild.members.fetch(id).catch(() => null);
+  const user = member?.user ?? await guild.client.users.fetch(id).catch(() => null);
+  const data = {
+    id,
+    name: member?.displayName ?? user?.globalName ?? user?.username ?? 'Ex-miembro',
+    username: user?.username ?? null,
+    avatar: avatarOf(user, member),
+    inServer: Boolean(member),
+    color: member?.displayHexColor && member.displayHexColor !== '#000000' ? member.displayHexColor : null,
+  };
+  people.set(id, { data, at: Date.now() });
+  return data;
+}
+const whoMany = (guild, ids) => Promise.all([...new Set(ids)].map((id) => who(guild, id)));
+const byId = (list) => Object.fromEntries(list.map((p) => [p.id, p]));
+
+// ------------------------------------------------------------ Datos públicos (para miembros del servidor)
+
+async function me(ctx) {
+  const { guild, user, member } = ctx;
+  const bot = guild.members.me;
+  const base = {
+    user: { id: user.id, name: user.globalName ?? user.username, username: user.username, avatar: user.avatar ? `https://cdn.discordapp.com/avatars/${user.id}/${user.avatar}.png?size=128` : null },
+    guild: { name: guild.name, icon: guild.iconURL({ size: 256, extension: 'png' }), members: guild.memberCount },
+    bot: { name: bot?.displayName ?? guild.client.user.username, avatar: guild.client.user.displayAvatarURL({ size: 256, extension: 'png' }) },
+  };
+  if (!member) return { ...base, inServer: false };
+  const ranking = db.getRanking(guild.id);
+  const pos = ranking.findIndex(([id]) => id === user.id);
+  return {
+    ...base,
+    inServer: true,
+    member: { name: member.displayName, avatar: avatarOf(member.user, member), color: member.displayHexColor, roles: member.roles.cache.filter((r) => r.id !== guild.id).sort((a, b) => b.position - a.position).map((r) => ({ name: r.name, color: r.hexColor })).slice(0, 6) },
+    isAdmin: isCrown(member, guild.id),
+    isStaff: canOpenSettings(member, guild.id),
+    isJefe: isJefe(member, guild.id),
+    points: pos >= 0 ? ranking[pos][1] : 0,
+    position: pos >= 0 ? pos + 1 : null,
+    chips: db.chips(guild.id, user.id).balance,
+  };
+}
+
+async function leaderboard({ guild }) {
+  const ranking = db.getRanking(guild.id);
+  const stats = db.playerStats(guild.id);
+  const week = byId(hall.weekPoints(guild.id).map((w) => ({ id: w.id, ...w })));
+  const peopleList = byId(await whoMany(guild, ranking.map(([id]) => id)));
+  const rows = ranking.map(([id, points], i) => {
+    const s = stats[id] ?? { wins: 0, losses: 0 };
+    const st = streaks(db.playerHistory(guild.id, id));
+    return { pos: i + 1, ...peopleList[id], points, wins: s.wins, losses: s.losses, week: week[id]?.points ?? 0, streak: st.currentWon ? st.current : -st.current };
+  });
+  const season = db.getSeason(guild.id);
+  const lastWeekly = db.getWeekly(guild.id).at(-1);
+  return {
+    rows,
+    games: db.countGames(guild.id),
+    season: { number: season.number, startedAt: season.startedAt, endsAt: db.getConfig(guild.id).seasonsAuto ? hall.seasonEndsAt() : null },
+    weekly: lastWeekly ? { ...(await who(guild, lastWeekly.userId)), points: lastWeekly.points, at: lastWeekly.at } : null,
+    top3: db.getTop3Holders(guild.id),
+  };
+}
+
+async function profile({ guild }, id) {
+  if (!/^\d{1,25}$/.test(id)) fail(400, 'Jugador no válido.');
+  const ranking = db.getRanking(guild.id);
+  const pos = ranking.findIndex(([u]) => u === id);
+  const history = db.playerHistory(guild.id, id);
+  const wins = history.filter((h) => h.won).length;
+  const sum = playerSummary(guild.id, id);
+  const got = new Set(ACHIEVEMENTS.filter((a) => a.test(sum)).map((a) => a.id));
+  const season = db.getSeason(guild.id);
+  const st = streaks(history);
+  const chips = db.chips(guild.id, id);
+  return {
+    player: await who(guild, id),
+    points: pos >= 0 ? ranking[pos][1] : 0,
+    position: pos >= 0 ? pos + 1 : null,
+    players: ranking.length,
+    wins,
+    losses: history.length - wins,
+    streak: { current: st.current, won: st.currentWon, best: st.best },
+    mvp: sum.mvp,
+    weekly: sum.weekly,
+    chips: { balance: chips.balance, won: chips.betsWon, lost: chips.betsLost },
+    titles: season.history.flatMap((s) => s.podium.map((p, i) => (p.id === id ? { season: s.number, place: i + 1 } : null)).filter(Boolean)),
+    achievements: ACHIEVEMENTS.map(({ id: aid, emoji, name, desc }) => ({ id: aid, emoji, name, desc, unlocked: got.has(aid) })),
+    last: history.slice(0, 8).map(({ game, team, won }) => ({
+      id: game.id, format: game.format, won, at: game.finishedAt,
+      score: team === 0 ? game.result : [game.result[1], game.result[0]], change: game.pointChanges?.[id] ?? null, mvp: game.mvp?.includes(id) ?? false,
+    })),
+  };
+}
+
+async function gameView(guild, g) {
+  const names = byId(await whoMany(guild, g.teams.flat()));
+  return {
+    id: g.id, format: g.format, mode: g.mode, status: g.status, result: g.result ?? null, createdAt: g.createdAt, finishedAt: g.finishedAt ?? null,
+    teams: g.teams.map((t) => t.map((id) => ({ ...names[id], change: g.pointChanges?.[id] ?? null }))),
+    mvp: g.mvp ?? [], bets: bets.totals(g),
+  };
+}
+
+async function games({ guild }, limit = 30) {
+  const list = db.games(guild.id, (g) => g.status !== 'cancelada').sort((a, b) => b.id - a.id).slice(0, Math.min(limit, 100));
+  return Promise.all(list.map((g) => gameView(guild, g)));
+}
+
+async function seasons({ guild }) {
+  const s = db.getSeason(guild.id);
+  const ids = s.history.flatMap((h) => h.podium.map((p) => p.id));
+  const names = byId(await whoMany(guild, ids));
+  return {
+    number: s.number, startedAt: s.startedAt, endsAt: db.getConfig(guild.id).seasonsAuto ? hall.seasonEndsAt() : null,
+    history: [...s.history].reverse().map((h) => ({ ...h, podium: h.podium.map((p) => ({ ...p, ...names[p.id] })) })),
+    weekly: await Promise.all(db.getWeekly(guild.id).slice(-10).reverse().map(async (w) => ({ ...w, player: await who(guild, w.userId) }))),
+  };
+}
+
+async function chipsRanking({ guild }) {
+  const r = db.chipsRanking(guild.id).slice(0, 25);
+  const names = byId(await whoMany(guild, r.map(([id]) => id)));
+  return r.map(([id, balance], i) => ({ pos: i + 1, ...names[id], balance }));
+}
+
+// ------------------------------------------------------------ Panel de administración (solo la corona)
+
+const CONFIG_FIELDS = {
+  winPoints: ['int', 0, 1e6], lossPoints: ['int', 0, 1e6], roundPoints: ['int', 0, 1e6], streakFrom: ['int', 2, 100], streakBonus: ['int', 0, 1e6],
+  mvpBonus: ['int', 0, 1e6], betsEnabled: ['bool'], welcomeEnabled: ['bool'], seasonsAuto: ['bool'],
+  staffRoles: ['roles'], playerRoles: ['roles'], managerRoles: ['roles'], callRoles: ['roles'], top3Role: ['role'], crownRole: ['role'],
+  welcomeChannel: ['channel'], logChannel: ['channel'], backupChannel: ['channel'], gamesChannel: ['channel'], hallChannel: ['channel'],
+};
+
+function checkValue(guild, field, value) {
+  const [type, min, max] = CONFIG_FIELDS[field] ?? fail(400, `No se puede cambiar «${field}».`);
+  if (type === 'int') return Number.isInteger(value) && value >= min && value <= max ? value : fail(400, `«${field}» tiene que ser un número entre ${min} y ${max}.`);
+  if (type === 'bool') return typeof value === 'boolean' ? value : fail(400, `«${field}» tiene que ser sí o no.`);
+  if (type === 'roles') return Array.isArray(value) && value.every((id) => guild.roles.cache.has(id)) ? value : fail(400, 'Hay algún rol que no existe.');
+  if (type === 'role') return value === null || guild.roles.cache.has(value) ? value : fail(400, 'Ese rol no existe.');
+  if (type === 'channel') return value === null || guild.channels.cache.get(value)?.type === ChannelType.GuildText ? value : fail(400, 'Ese canal no existe.');
+  return fail(400, 'Valor no válido.');
+}
+
+async function adminState({ guild }) {
+  const c = db.getConfig(guild.id);
+  const zones = Object.values(db.allZones()).filter((z) => z.guildId === guild.id);
+  const open = db.openGames(guild.id).sort((a, b) => b.id - a.id);
+  const owners = byId(await whoMany(guild, zones.map((z) => z.ownerId)));
+  return {
+    config: Object.fromEntries(Object.keys(CONFIG_FIELDS).map((k) => [k, c[k]])),
+    roles: guild.roles.cache.filter((r) => r.id !== guild.id && !r.managed).sort((a, b) => b.position - a.position).map((r) => ({ id: r.id, name: r.name, color: r.hexColor })),
+    channels: guild.channels.cache.filter((ch) => ch.type === ChannelType.GuildText).sort((a, b) => a.rawPosition - b.rawPosition).map((ch) => ({ id: ch.id, name: ch.name, parent: ch.parent?.name ?? null })),
+    zones: zones.map((z) => ({ id: z.id, name: guild.channels.cache.get(z.categoryId)?.name ?? '(borrada)', owner: owners[z.ownerId], guests: z.guests.length, readers: z.readers.length })),
+    open: await Promise.all(open.map((g) => gameView(guild, g))),
+    activity: await readableActivity(guild),
+    lastBackupAt: db.getMeta('lastBackupAt') ?? null,
+    membersIntent: Boolean(guild.client.membersIntent),
+    season: db.getSeason(guild.id).number,
+  };
+}
+
+/** El registro con los <@id>, <#id> y <@&id> cambiados por nombres. */
+async function readableActivity(guild) {
+  const list = db.getMeta(`activity:${guild.id}`) ?? [];
+  const ids = [...new Set(list.flatMap((a) => [...`${a.title} ${a.text ?? ''}`.matchAll(/<@!?(\d+)>/g)].map((m) => m[1])))];
+  const names = byId(await whoMany(guild, ids));
+  const fix = (t) => t && t
+    .replace(/<@!?(\d+)>/g, (_, id) => `@${names[id]?.name ?? 'alguien'}`)
+    .replace(/<@&(\d+)>/g, (_, id) => `@${guild.roles.cache.get(id)?.name ?? 'rol'}`)
+    .replace(/<#(\d+|\w+)>/g, (_, id) => `#${guild.channels.cache.get(id)?.name ?? 'canal'}`);
+  return list.map((a) => ({ ...a, title: fix(a.title), text: fix(a.text) }));
+}
+
+/** Busca miembros por nombre (para los buscadores del panel). */
+async function searchMembers({ guild }, q) {
+  q = String(q ?? '').trim();
+  let found = [];
+  if (q.length >= 1) {
+    const res = await guild.members.search({ query: q, limit: 15 }).catch(() => null);
+    found = res ? [...res.values()] : guild.members.cache.filter((m) => m.displayName.toLowerCase().includes(q.toLowerCase())).first(15);
+  }
+  return found.filter((m) => !m.user.bot).map((m) => ({ id: m.id, name: m.displayName, username: m.user.username, avatar: avatarOf(m.user, m), points: db.getPoints(guild.id, m.id) }));
+}
+
+const ids = (v) => (Array.isArray(v) && v.every((x) => /^\d{1,25}$/.test(x)) ? v : fail(400, 'Lista de jugadores no válida.'));
+const oneId = (v) => (/^\d{1,25}$/.test(String(v)) ? String(v) : fail(400, 'Jugador no válido.'));
+const int = (v, min, max, what) => (Number.isInteger(v) && v >= min && v <= max ? v : fail(400, `${what} no válido.`));
+const fmt = (n) => n.toLocaleString('es-ES');
+
+/** Acciones del panel. Cada una devuelve { ok: 'mensaje' } */
+const ACTIONS = {
+  async points({ guild, member }, { userId, value, delta }) {
+    userId = oneId(userId);
+    const before = db.getPoints(guild.id, userId);
+    const next = delta !== undefined ? before + int(delta, -1e9, 1e9, 'Número') : int(value, -1e9, 1e9, 'Número');
+    db.setPoints(guild.id, userId, next);
+    log(guild, { title: '✏️ Puntos cambiados desde la web', text: `<@${userId}>: ${fmt(before)} → **${fmt(next)}**`, user: member, type: 'warn' });
+    const warn = await syncTop3(guild);
+    return { ok: `Puntos cambiados a ${fmt(next)}.`, warn };
+  },
+  async removePlayer({ guild, member }, { userId }) {
+    userId = oneId(userId);
+    log(guild, { title: '🗑️ Jugador quitado de la tabla (web)', text: `<@${userId}> (tenía ${fmt(db.getPoints(guild.id, userId))} pts)`, user: member, type: 'warn' });
+    db.removePlayer(guild.id, userId);
+    return { ok: 'Quitado de la tabla.', warn: await syncTop3(guild) };
+  },
+  async resetPlayers({ guild, member }, { userIds }) {
+    userIds = ids(userIds);
+    if (!userIds.length) fail(400, 'Elige a alguien.');
+    await sendBackup(guild, `Copia antes de reiniciar a ${userIds.length} jugador(es) (web)`);
+    db.resetPlayers(guild.id, userIds);
+    log(guild, { title: '🔄 Jugadores reiniciados (web)', text: userIds.map((id) => `<@${id}>`).join(' '), user: member, type: 'danger' });
+    return { ok: `${userIds.length} reiniciado(s).`, warn: await syncTop3(guild) };
+  },
+  async resetAll({ guild, member }) {
+    await sendBackup(guild, 'Copia antes de reiniciar toda la tabla (web)');
+    db.resetAll(guild.id);
+    log(guild, { title: '🔄 Tabla reiniciada entera (web)', user: member, type: 'danger' });
+    return { ok: 'Tabla reiniciada: todos a 0.', warn: await syncTop3(guild) };
+  },
+  async config({ guild, member }, { changes }) {
+    if (!changes || typeof changes !== 'object') fail(400, 'Nada que cambiar.');
+    const clean = Object.fromEntries(Object.entries(changes).map(([k, v]) => [k, checkValue(guild, k, v)]));
+    if ('crownRole' in clean && member.id !== guild.ownerId) fail(403, 'Solo el dueño del servidor puede cambiar el rol de la corona desde la web.');
+    const old = db.getConfig(guild.id);
+    db.setConfig(guild.id, clean);
+    if ('seasonsAuto' in clean && clean.seasonsAuto && !old.seasonsAuto) db.updateSeason(guild.id, { month: hall.monthKey() });
+    log(guild, { title: '⚙️ Ajustes cambiados desde la web', text: Object.entries(clean).map(([k, v]) => `**${k}**: ${Array.isArray(v) ? v.map((r) => `<@&${r}>`).join(' ') || '—' : v}`).join('\n'), user: member });
+    let warn = null;
+    if ('top3Role' in clean && clean.top3Role !== old.top3Role) {
+      db.setConfig(guild.id, { top3Disabled: !clean.top3Role });
+      warn = await syncTop3(guild, old.top3Role);
+    }
+    if (['staffRoles', 'callRoles'].some((k) => k in clean)) {
+      await require('../staffChannels').ensureStaffChannels(guild).catch(() => {});
+      await require('../panels').ensurePanels(guild).catch(() => {});
+    }
+    return { ok: 'Ajustes guardados.', warn };
+  },
+  async gameResult({ guild, member }, { gameId, r1, r2 }) {
+    const g = db.getGame(gameId) ?? fail(404, 'Esa partida no existe.');
+    if (g.guildId !== guild.id) fail(404, 'Esa partida no existe.');
+    r1 = int(r1, 0, 999, 'Resultado'); r2 = int(r2, 0, 999, 'Resultado');
+    if (r1 === r2) fail(400, 'No puede haber empate.');
+    if (g.status === 'abierta') {
+      const channel = guild.channels.cache.get(g.channelId) ?? guild.channels.cache.get(db.getConfig(guild.id).gamesChannel);
+      await require('../commands/partidas/game').finishGame(guild, channel, g, [r1, r2], member);
+      return { ok: `Resultado puesto: ${r1} - ${r2}. Publicado en Discord.` };
+    }
+    if (g.status === 'cancelada') fail(400, 'Esa partida está cancelada.');
+    const before = g.status === 'anulada' ? 'anulada' : `${g.result[0]} - ${g.result[1]}`;
+    setResult(g, r1, r2);
+    log(guild, { title: `✏️ Resultado corregido (web) · partida #${g.id}`, text: `${before} → **${r1} - ${r2}**`, user: member, type: 'warn' });
+    return { ok: `Partida #${g.id} corregida a ${r1} - ${r2}.`, warn: await syncTop3(guild) };
+  },
+  async gameVoid({ guild, member }, { gameId }) {
+    const g = db.getGame(gameId);
+    if (!g || g.guildId !== guild.id || g.status !== 'terminada') fail(400, 'Solo se pueden anular partidas terminadas.');
+    voidGame(g);
+    log(guild, { title: `🚫 Partida #${g.id} anulada (web)`, user: member, type: 'danger' });
+    return { ok: `Partida #${g.id} anulada. Puntos y fichas devueltos.`, warn: await syncTop3(guild) };
+  },
+  async gameCancel({ guild, member }, { gameId }) {
+    const g = db.getGame(gameId);
+    if (!g || g.guildId !== guild.id || g.status !== 'abierta') fail(400, 'Esa partida no está abierta.');
+    db.updateGame(g.id, { status: 'cancelada' });
+    bets.settleBets(g);
+    require('../commands/partidas/move').cleanupTeamChannels(guild, g.id).catch(() => {});
+    log(guild, { title: `🗑️ Partida #${g.id} cancelada (web)`, user: member, type: 'warn' });
+    return { ok: `Partida #${g.id} cancelada.` };
+  },
+  async gameCreate({ guild, member }, { format, mode, players }) {
+    format = int(format, 2, 10, 'Formato');
+    if (format % 2) fail(400, 'Formato no válido.');
+    players = ids(players);
+    if (new Set(players).size !== format || players.length !== format) fail(400, `Para un ${format}s hacen falta ${format} jugadores distintos.`);
+    mode = mode === 'equilibrado' ? 'equilibrado' : 'aleatorio';
+    const channel = guild.channels.cache.get(db.getConfig(guild.id).gamesChannel) ?? fail(400, 'No encuentro #crear-partida.');
+    const { makeTeams } = require('../teams');
+    const { newGame } = require('../commands/partidas/game');
+    const { game, payload } = newGame({ guildId: guild.id, channelId: channel.id }, { creatorId: member.id, format, mode, teams: makeTeams(players, { mode, guildId: guild.id }) });
+    await channel.send({ content: `🎮 Partida creada desde la web por <@${member.id}>: ${players.map((id) => `<@${id}>`).join(' ')}`, ...payload });
+    return { ok: `Partida #${game.id} creada y publicada en #${channel.name}.` };
+  },
+  async chips({ guild, member }, { userId, value }) {
+    userId = oneId(userId);
+    value = int(value, 0, 1e9, 'Número');
+    db.updateChips(guild.id, userId, (c) => { c.balance = value; });
+    log(guild, { title: '🪙 Fichas cambiadas (web)', text: `<@${userId}> → ${fmt(value)}`, user: member, type: 'warn' });
+    return { ok: `Fichas cambiadas a ${fmt(value)}.` };
+  },
+  async seasonClose({ guild, member }) {
+    const r = await hall.closeSeason(guild, member.displayName);
+    return { ok: r ? `Temporada ${r.number} cerrada. Empieza la ${r.number + 1}.` : 'La temporada estaba vacía.' };
+  },
+  async weeklyAward({ guild }) {
+    const w = await hall.awardWeekly(guild);
+    return w ? { ok: `MVP de la semana: ${(await who(guild, w.id)).name} (+${fmt(w.points)}).` } : { ok: 'Nadie ha ganado puntos estos 7 días.' };
+  },
+  async top3Sync({ guild }) {
+    const warn = await syncTop3(guild);
+    return { ok: 'Rol TOP 3 repartido.', warn };
+  },
+  async backupSend({ guild, member }) {
+    const err = await sendBackup(guild, `Copia manual desde la web (por ${member.displayName})`);
+    return err ? fail(500, err) : { ok: 'Copia enviada al canal de copias.' };
+  },
+  async restore({ guild, member }, { data }) {
+    await sendBackup(guild, 'Copia antes de restaurar (web)');
+    const keep = ['logChannel', 'backupChannel', 'settingsChannel', 'amongusChannel', 'callsChannel', 'gamesChannel', 'panels', 'hallChannel', 'welcomeChannel', 'weeklyRole', 'championRole'];
+    const c = db.getConfig(guild.id);
+    const kept = Object.fromEntries(keep.map((k) => [k, c[k]]));
+    const zones = { ...db.allZones() };
+    const nextZoneId = db.getMeta('nextZoneId');
+    try {
+      db.importAll({ ...data, zones });
+    } catch (e) {
+      fail(400, e.message);
+    }
+    if (nextZoneId) db.setMeta('nextZoneId', nextZoneId);
+    db.setConfig(guild.id, kept);
+    log(guild, { title: '♻️ Copia restaurada desde la web', user: member, type: 'danger' });
+    return { ok: 'Copia restaurada.', warn: await syncTop3(guild) };
+  },
+  async announce({ guild, member }, { channelId, title, text, color, ping }) {
+    const channel = guild.channels.cache.get(channelId);
+    if (!channel || channel.type !== ChannelType.GuildText) fail(400, 'Elige un canal de texto.');
+    if (!String(text ?? '').trim() && !String(title ?? '').trim()) fail(400, 'Escribe algo.');
+    const embed = new EmbedBuilder().setColor(/^#[0-9a-f]{6}$/i.test(color ?? '') ? parseInt(color.slice(1), 16) : 0xe8c66a).setTimestamp();
+    if (title) embed.setTitle(String(title).slice(0, 256));
+    if (text) embed.setDescription(String(text).slice(0, 4000));
+    embed.setFooter({ text: `Publicado por ${member.displayName}` });
+    await channel.send({ content: ping ? '@everyone' : undefined, embeds: [embed], allowedMentions: { parse: ping ? ['everyone'] : [] } });
+    log(guild, { title: '📣 Anuncio publicado desde la web', text: `En <#${channel.id}>: ${title ?? ''}`, user: member });
+    return { ok: `Publicado en #${channel.name}.` };
+  },
+  async zoneClose({ guild, member }, { zoneId }) {
+    const z = db.getZone(zoneId);
+    if (!z || z.guildId !== guild.id) fail(404, 'Esa categoría no existe.');
+    await require('../zones').closeZone(guild, z);
+    log(guild, { title: '🔒 Categoría privada cerrada desde la web', text: `De <@${z.ownerId}>`, user: member, type: 'warn' });
+    return { ok: 'Categoría cerrada y borrada.' };
+  },
+  async panelsRefresh({ guild }) {
+    await require('../panels').ensurePanels(guild);
+    return { ok: 'Canales y mensajes fijos revisados.' };
+  },
+};
+
+module.exports = { HttpError, fail, me, leaderboard, profile, games, seasons, chipsRanking, adminState, searchMembers, ACTIONS, CONFIG_FIELDS };

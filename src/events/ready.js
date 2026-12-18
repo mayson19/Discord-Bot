@@ -7,6 +7,7 @@ const { ensureTop3Role, syncTop3 } = require('../top3');
 const { ensureCrownRole } = require('../permissions');
 const { scheduleHall } = require('../hall');
 const { resumeVotes } = require('../mvp');
+const { startWeb } = require('../web/server');
 
 module.exports = {
   name: Events.ClientReady,
@@ -62,6 +63,8 @@ module.exports = {
     // MVP de la semana (domingos) y temporadas (cada mes)
     scheduleHall(guild);
     resumeVotes(guild);
+    // Panel web (si está configurado en el .env)
+    if (!client.web) client.web = startWeb(client);
     console.log(client.membersIntent ? '👋 Bienvenidas activadas.' : '👋 Bienvenidas desactivadas (falta «Server Members Intent» en el Developer Portal).');
   },
 };
