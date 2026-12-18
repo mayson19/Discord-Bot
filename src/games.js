@@ -59,13 +59,40 @@ function voidGame(game) {
   require('./bets').settleBets(game); // se devuelven las fichas apostadas
 }
 
+/**
+ * Se juega a 5 rondas (5-0, 5-1, 5-2 o 5-3). Si se llega a 4-4, se gana por 2 de diferencia: 6-4, 7-5, 8-6, 9-7…
+ * Devuelve el problema del resultado, o null si es válido.
+ */
+function scoreProblem(r1, r2) {
+  if (r1 === r2) return 'No puede haber empate: un equipo tiene que ganar.';
+  const w = Math.max(r1, r2);
+  const l = Math.min(r1, r2);
+  if ((w === 5 && l <= 3) || (w >= 6 && w - l === 2)) return null;
+  return `**${r1} - ${r2}** no es un resultado válido. Se juega a **5** (5-0, 5-1, 5-2 o 5-3). Si llegáis a **4-4**, se gana por **2 de diferencia**: 6-4, 7-5, 8-6, 9-7…`;
+}
+
 /** Comprueba el texto de las rondas. Devuelve [r1, r2] o un mensaje de error. */
 function parseResult(t1, t2) {
   const r1 = Number(String(t1).trim());
   const r2 = Number(String(t2).trim());
   if (![r1, r2].every((n) => Number.isInteger(n) && n >= 0 && n < 1000)) return 'Las rondas tienen que ser números enteros (0 o más).';
-  if (r1 === r2) return 'No puede haber empate: un equipo tiene que ganar.';
-  return [r1, r2];
+  return scoreProblem(r1, r2) ?? [r1, r2];
 }
 
-module.exports = { setResult, voidGame, parseResult, streakBefore };
+/** La partida está creada pero todavía faltan jugadores por darle a «Listo». (Las partidas de antes ya cuentan como empezadas.) */
+const waitingReady = (game) => game?.status === 'abierta' && Array.isArray(game.ready) && !game.startedAt;
+const NOT_STARTED = 'La partida todavía no ha empezado: todos los jugadores tienen que darle a **Listo**.';
+
+/** Marca a un jugador como listo. Devuelve { error } o { game, started } (started = era el último que faltaba). */
+function markReady(game, userId) {
+  if (!game || game.status !== 'abierta') return { error: 'Esa partida ya está cerrada.' };
+  if (!waitingReady(game)) return { error: 'La partida ya ha empezado.' };
+  if (!game.teams.flat().includes(userId)) return { error: 'Solo pueden darle a Listo los jugadores de la partida.' };
+  if (game.ready.includes(userId)) return { error: 'Ya estás listo. Falta que le den los demás.' };
+  const ready = [...game.ready, userId];
+  const started = ready.length >= game.teams.flat().length;
+  db.updateGame(game.id, { ready, ...(started ? { startedAt: Date.now() } : {}) });
+  return { game: db.getGame(game.id), started };
+}
+
+module.exports = { setResult, voidGame, parseResult, scoreProblem, streakBefore, waitingReady, markReady, NOT_STARTED };

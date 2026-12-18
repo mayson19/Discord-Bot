@@ -2,7 +2,7 @@
 const { EmbedBuilder, ChannelType, ActionRowBuilder, ButtonBuilder, ButtonStyle, AttachmentBuilder } = require('discord.js');
 const db = require('../db');
 const { isCrown, canOpenSettings, isJefe } = require('../permissions');
-const { setResult, voidGame } = require('../games');
+const { setResult, voidGame, scoreProblem, waitingReady, markReady, NOT_STARTED } = require('../games');
 const { syncTop3 } = require('../top3');
 const { log } = require('../log');
 const { sendBackup } = require('../backup');
@@ -127,6 +127,7 @@ async function gameView(guild, g) {
     teams: g.teams.map((t) => t.map((id) => ({ ...names[id], change: g.pointChanges?.[id] ?? null }))),
     mvp: g.mvp ?? [], bets: bets.totals(g),
     voted: [0, 1].map((t) => Boolean(g.reports?.[t])),
+    waiting: waitingReady(g), ready: Array.isArray(g.ready) ? g.ready : [],
     dispute: g.status === 'abierta' && g.dispute ? [0, 1].map((t) => (g.reports?.[t] ? { by: names[g.reports[t].by]?.name ?? null, r1: g.reports[t].r1, r2: g.reports[t].r2 } : null)) : null,
   };
 }
@@ -237,6 +238,23 @@ const MEMBER_ACTIONS = {
     return ACTIONS.gameCreate(ctx, body);
   },
 
+  /** Darle a «Listo»: la partida empieza cuando lo hacen todos los jugadores. */
+  async gameReady({ guild, member }, { gameId }) {
+    const g = db.getGame(gameId);
+    if (!g || g.guildId !== guild.id) fail(404, 'Esa partida no existe.');
+    const r = markReady(g, member.id);
+    if (r.error) fail(400, r.error);
+    const game = require('../commands/partidas/game');
+    const msg = await game.gameMessage(guild, r.game);
+    await msg?.edit(game.gamePayload(r.game)).catch(() => {});
+    if (r.started) {
+      const channel = guild.channels.cache.get(r.game.channelId);
+      await channel?.send({ content: `🟢 **¡Todos listos! Empieza la partida #${g.id}.** ${r.game.teams.flat().map((u) => `<@${u}>`).join(' ')}`, allowedMentions: { users: r.game.teams.flat() } }).catch(() => {});
+      return { ok: '¡Todos listos! La partida empieza.' };
+    }
+    return { ok: `Listo. Faltan ${r.game.teams.flat().length - r.game.ready.length} jugador(es).` };
+  },
+
   /** Votar el resultado: uno de cada equipo. Si coinciden se pone solo; si no, lo decide la corona. */
   async gameReport({ guild, member }, { gameId, r1, r2 }) {
     const g = db.getGame(gameId);
@@ -244,9 +262,11 @@ const MEMBER_ACTIONS = {
     if (g.status !== 'abierta') fail(400, 'Esa partida ya está cerrada.');
     const team = g.teams.findIndex((t) => t.includes(member.id));
     if (team < 0) fail(403, 'Solo pueden votar los jugadores de la partida.');
+    if (waitingReady(g)) fail(400, NOT_STARTED.replace(/\*\*/g, ''));
     if (g.dispute) fail(400, 'Esta partida está en disputa: el resultado lo pone un admin.');
     r1 = int(r1, 0, 999, 'Resultado'); r2 = int(r2, 0, 999, 'Resultado');
-    if (r1 === r2) fail(400, 'No puede haber empate.');
+    const bad = scoreProblem(r1, r2);
+    if (bad) fail(400, bad.replace(/\*\*/g, ''));
     const reports = { ...(g.reports ?? {}) };
     if (reports[team]) fail(400, `Tu equipo ya votó (${reports[team].r1} - ${reports[team].r2}). Falta el otro equipo.`);
     reports[team] = { by: member.id, r1, r2, at: Date.now() };
@@ -326,7 +346,8 @@ const ACTIONS = {
     const g = db.getGame(gameId) ?? fail(404, 'Esa partida no existe.');
     if (g.guildId !== guild.id) fail(404, 'Esa partida no existe.');
     r1 = int(r1, 0, 999, 'Resultado'); r2 = int(r2, 0, 999, 'Resultado');
-    if (r1 === r2) fail(400, 'No puede haber empate.');
+    const bad = scoreProblem(r1, r2);
+    if (bad) fail(400, bad.replace(/\*\*/g, ''));
     if (g.status === 'abierta') {
       if (g.dispute) log(guild, { title: `⚖️ Disputa resuelta · partida #${g.id}`, text: `Resultado puesto a mano: **${r1} - ${r2}**`, user: member, type: 'ok' });
       db.updateGame(g.id, { dispute: false, reports: {} });

@@ -10,12 +10,14 @@ const DAILY_EVERY = 20 * 60 * 60 * 1000;
 const fmt = (n) => n.toLocaleString('es-ES');
 
 /** Hasta cuándo se puede apostar en esta partida (ms) */
-const closesAt = (game) => game.betsClosedAt ?? (game.createdAt + BET_MINUTES * 60 * 1000);
-const isOpen = (game) => game.status === 'abierta' && db.getConfig(game.guildId).betsEnabled && Date.now() < closesAt(game);
+const closesAt = (game) => game.betsClosedAt ?? ((game.startedAt ?? game.createdAt) + BET_MINUTES * 60 * 1000);
+const notStarted = (game) => Array.isArray(game.ready) && !game.startedAt;
+const isOpen = (game) => game.status === 'abierta' && !notStarted(game) && db.getConfig(game.guildId).betsEnabled && Date.now() < closesAt(game);
 
 /** Comprueba si alguien puede apostar. Devuelve un texto con el problema o null. */
 function betProblem(game, userId) {
   if (!game || game.status !== 'abierta') return 'Esa partida ya está cerrada.';
+  if (notStarted(game)) return 'Se puede apostar cuando todos los jugadores le den a Listo.';
   if (!db.getConfig(game.guildId).betsEnabled) return 'Las apuestas están desactivadas.';
   if (Date.now() >= closesAt(game)) return 'Las apuestas de esta partida ya están cerradas.';
   if (game.teams.flat().includes(userId)) return 'No puedes apostar en una partida en la que juegas 😏';
@@ -53,7 +55,7 @@ function betsField(game) {
   const side = (t) => (t.people ? `${t.people} ${t.people === 1 ? 'persona' : 'personas'} · **${fmt(t.total)}** 🪙` : '*nadie*');
   let state = '';
   if (game.status === 'abierta') {
-    state = isOpen(game)
+    state = notStarted(game) ? '\n⏳ Se abren cuando todos le den a Listo' : isOpen(game)
       ? `\nAbiertas hasta <t:${Math.floor(closesAt(game) / 1000)}:t> · quien acierta se lleva **el doble**`
       : '\n🔒 Apuestas cerradas';
   }

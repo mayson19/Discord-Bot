@@ -4,7 +4,7 @@ const {
 } = require('discord.js');
 const db = require('../../db');
 const { canCreateGame, canManageGame } = require('../../permissions');
-const { setResult, parseResult } = require('../../games');
+const { setResult, parseResult, waitingReady, markReady, NOT_STARTED } = require('../../games');
 const { syncTop3 } = require('../../top3');
 const { makeTeams, sumPoints } = require('../../teams');
 const { log } = require('../../log');
@@ -37,7 +37,7 @@ for (let i = 1; i <= MAX_PLAYERS; i++) {
   }
 }
 
-const mentionList = (ids) => ids.map((id) => `<@${id}>`).join('\n');
+const mentionList = (ids, game) => ids.map((id) => (waitingReady(game) ? `${game.ready.includes(id) ? '✅' : '⏳'} <@${id}>` : `<@${id}>`)).join('\n');
 const signed = (n) => (n >= 0 ? `+${n}` : `${n}`);
 
 function gameEmbed(game) {
@@ -46,10 +46,14 @@ function gameEmbed(game) {
   const embed = new EmbedBuilder()
     .setTitle(`🎮 Partida #${game.id} · ${game.format}s${balanced ? ' · ⚖️ Equilibrada' : ''}`)
     .addFields(
-      { name: '🔵 Team 1', value: mentionList(game.teams[0]) + pts(0), inline: true },
-      { name: '🔴 Team 2', value: mentionList(game.teams[1]) + pts(1), inline: true },
+      { name: '🔵 Team 1', value: mentionList(game.teams[0], game) + pts(0), inline: true },
+      { name: '🔴 Team 2', value: mentionList(game.teams[1], game) + pts(1), inline: true },
     );
-  if (game.status === 'abierta') embed.setColor(0xd4d4d8).setFooter({ text: 'Esperando resultado…' });
+  if (waitingReady(game)) {
+    embed.setColor(0xf2b84b)
+      .setDescription('⏳ **Todos los jugadores tienen que darle a ✅ Listo para empezar.**\nSe juega a **5** rondas. Si llegáis a **4-4**, se gana por **2** de diferencia (6-4, 7-5, 8-6…).')
+      .setFooter({ text: `Listos: ${game.ready.length}/${game.teams.flat().length}` });
+  } else if (game.status === 'abierta') embed.setColor(0xd4d4d8).setFooter({ text: 'Esperando resultado…' });
   if (game.status === 'cancelada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida cancelada' });
   if (game.status === 'anulada') embed.setColor(0x3f3f46).setFooter({ text: 'Partida anulada por el staff' });
   if (game.status === 'terminada') {
@@ -62,6 +66,12 @@ function gameEmbed(game) {
 }
 
 function gameButtons(game) {
+  if (waitingReady(game)) {
+    return [new ActionRowBuilder().addComponents(
+      new ButtonBuilder().setCustomId(`game:listo:${game.id}`).setLabel(`Listo (${game.ready.length}/${game.teams.flat().length})`).setEmoji('✅').setStyle(ButtonStyle.Success),
+      new ButtonBuilder().setCustomId(`game:cancelar:${game.id}`).setLabel('Cancelar').setStyle(ButtonStyle.Danger),
+    )];
+  }
   const rows = [new ActionRowBuilder().addComponents(
     new ButtonBuilder().setCustomId(`game:resultado:${game.id}`).setLabel('Poner resultado').setEmoji('📝').setStyle(ButtonStyle.Success),
     new ButtonBuilder().setCustomId(`game:mover:${game.id}`).setLabel('Mover a las calls').setEmoji('🔊').setStyle(ButtonStyle.Primary),
@@ -97,6 +107,7 @@ function newGame(interaction, { creatorId, format, teams, previousGameId, mode =
     teamPoints: teams.map((t) => sumPoints(interaction.guildId, t)),
     previousGameId,
     status: 'abierta',
+    ready: [], // la partida empieza cuando todos los jugadores le dan a «Listo»
     createdAt: Date.now(),
   });
   return { game, payload: gamePayload(game) };
@@ -162,8 +173,24 @@ async function finishGame(guild, channel, game, [r1, r2], byMember, editGameMess
   return { changes, winnerIdx };
 }
 
+/** Busca el mensaje de Discord de una partida (para actualizarlo desde la web). */
+async function gameMessage(guild, game) {
+  try {
+    const channel = guild.channels.cache.get(game.channelId);
+    if (!channel?.messages) return null;
+    if (game.messageId) return await channel.messages.fetch(game.messageId);
+    const recent = await channel.messages.fetch({ limit: 100 });
+    const msg = recent.find((m) => m.author.id === guild.client.user.id && m.embeds[0]?.title?.startsWith(`🎮 Partida #${game.id} `)) ?? null;
+    if (msg) db.updateGame(game.id, { messageId: msg.id });
+    return msg;
+  } catch {
+    return null; // sin permiso o el mensaje ya no existe
+  }
+}
+
 module.exports = {
   data: builder,
+  gameMessage,
   finishGame,
   gameEmbed,
   newGame,
@@ -251,8 +278,20 @@ Con \`/fichas\` reclamas **${bets.DAILY}** gratis al día y ves el ranking.`, fl
       });
     }
 
+    if (action === 'listo') {
+      const r = markReady(game, interaction.user.id);
+      if (r.error) return interaction.reply({ content: `❌ ${r.error}`, flags: MessageFlags.Ephemeral });
+      db.updateGame(game.id, { messageId: interaction.message.id });
+      await interaction.update(gamePayload(r.game));
+      if (r.started) {
+        await interaction.followUp({ content: `🟢 **¡Todos listos! Empieza la partida #${game.id}.** ${r.game.teams.flat().map((u) => `<@${u}>`).join(' ')}`, allowedMentions: { users: r.game.teams.flat() } });
+      }
+      return;
+    }
+
     if (action === 'mover') {
       if (!game || game.status !== 'abierta') return interaction.reply({ content: '❌ Esa partida ya está cerrada.', flags: MessageFlags.Ephemeral });
+      if (waitingReady(game)) return interaction.reply({ content: `❌ ${NOT_STARTED}`, flags: MessageFlags.Ephemeral });
       return require('./move').moveTeams(interaction, game);
     }
 
@@ -267,6 +306,7 @@ Con \`/fichas\` reclamas **${bets.DAILY}** gratis al día y ves el ranking.`, fl
     }
 
     if (action === 'resultado') {
+      if (waitingReady(game)) return interaction.reply({ content: `❌ ${NOT_STARTED}`, flags: MessageFlags.Ephemeral });
       const input = (team) =>
         new ActionRowBuilder().addComponents(
           new TextInputBuilder().setCustomId(`team${team}`).setLabel(`Rondas ganadas por el Team ${team}`)
@@ -294,6 +334,7 @@ Con \`/fichas\` reclamas **${bets.DAILY}** gratis al día y ves el ranking.`, fl
       return interaction.isFromMessage() ? interaction.followUp(msg) : interaction.reply(msg);
     }
     if (!(await checkOpenGame(interaction, game))) return;
+    if (waitingReady(game)) return interaction.reply({ content: `❌ ${NOT_STARTED}`, flags: MessageFlags.Ephemeral });
 
     const parsed = parseResult(interaction.fields.getTextInputValue('team1'), interaction.fields.getTextInputValue('team2'));
     if (typeof parsed === 'string') return interaction.reply({ content: `❌ ${parsed}`, flags: MessageFlags.Ephemeral });

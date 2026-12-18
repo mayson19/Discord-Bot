@@ -171,6 +171,12 @@ function gameCard(g) {
 
 /** Votación del resultado: uno de cada equipo tiene que poner lo mismo. */
 function voteBox(g) {
+  if (g.status === 'abierta' && g.waiting) {
+    const total = g.teams.flat().length;
+    const meIn = g.teams.flat().some((x) => x.id === state.me?.user.id);
+    const button = meIn && !g.ready.includes(state.me.user.id) ? `<button class="btn main sm" data-ready="${g.id}">✅ Listo</button>` : '';
+    return `<div class="vote"><span>⏳ Para empezar, todos tienen que darle a <b>Listo</b> (${g.ready.length}/${total})</span>${button}</div>`;
+  }
   if (g.status !== 'abierta' || !g.voted) return '';
   if (g.dispute) {
     const say = (r, i) => (r ? `Equipo ${i + 1}${r.by ? ` (${esc(r.by)})` : ''} dice <b>${r.r1} - ${r.r2}</b>` : '');
@@ -190,7 +196,7 @@ function reportBox(g) {
   const names = (t) => g.teams[t].map((x) => esc(x.name)).join(', ');
   const m = $('#modal');
   m.innerHTML = `<div class="modal-box"><h3>Resultado de la partida #${g.id}</h3>
-    <p class="sub">Pon las rondas de cada equipo. Alguien del otro equipo tiene que poner <b>lo mismo</b>; si no coincide, la partida queda en disputa y lo decide un admin.</p>
+    <p class="sub">Pon las rondas de cada equipo. Alguien del otro equipo tiene que poner <b>lo mismo</b>; si no coincide, la partida queda en disputa y lo decide un admin.<br>Se juega a <b>5</b> (5-0 … 5-3). Si llegáis a <b>4-4</b>, se gana por <b>2</b> de diferencia: 6-4, 7-5, 8-6…</p>
     <div class="form two"><label class="f">Equipo 1${myTeam === 0 ? ' (el tuyo)' : ''}<small>${names(0)}</small><input class="in" type="number" min="0" max="999" id="rr1"></label>
     <label class="f">Equipo 2${myTeam === 1 ? ' (el tuyo)' : ''}<small>${names(1)}</small><input class="in" type="number" min="0" max="999" id="rr2"></label></div>
     <div class="btns"><button class="btn main" data-ok>Enviar</button><button class="btn" data-no>Cancelar</button></div></div>`;
@@ -209,6 +215,7 @@ function reportBox(g) {
 /** Engancha los botones «Poner resultado» de una lista de partidas. */
 function bindReports(root, games) {
   $$('[data-report]', root).forEach((b) => { b.onclick = () => reportBox(games.find((g) => g.id === Number(b.dataset.report))); });
+  $$('[data-ready]', root).forEach((b) => { b.onclick = () => actMe('gameReady', { gameId: Number(b.dataset.ready) }).then(() => route(), () => {}); });
 }
 
 /** Formulario para crear una partida (miembros y admins). */
