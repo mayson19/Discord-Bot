@@ -12,6 +12,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 | `/vs rival [jugador]` | Cara a cara entre dos personas: cuántas veces han jugado juntos y en contra, quién gana más y últimos encuentros. |
 | `/fichas` | Tus fichas de apuestas, el ranking de los más ricos y **200 fichas gratis al día**. |
 | `/temporada` | Temporada actual, cuándo acaba, quién va ganando y campeones anteriores. |
+| `/page` | Enlace a la web del servidor (tabla, perfiles, partidas y panel). Si la web aún no está encendida, lo avisa solo a quien lo usa. |
 | `/leaderboard` | Clasificación con podio, victorias, derrotas y porcentaje. |
 | `/puntos [usuario]` | Muestra los puntos de un jugador y su puesto. |
 | `/settings` | Panel de administración (solo admins y staff). |
