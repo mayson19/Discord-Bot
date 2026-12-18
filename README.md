@@ -78,7 +78,7 @@ Al poner el resultado sale una votación: solo votan los jugadores y no vale vot
 ### 🏆 Salón de la fama: MVP de la semana y temporadas
 
 El bot crea el canal **#🏆-salón-de-la-fama** (todos lo ven, solo escribe el bot).
-- **Clasificación en imagen**: en ese canal hay una **imagen de la tabla** (podio con fotos y del 4º al 10º) y debajo el **top 3 etiquetado** con su premio (**5€, 3€ y 2€**). Se actualiza sola cada vez que cambian los puntos, editando los mismos mensajes y sin avisar a nadie. Los premios también salen en `/leaderboard`.
+- **Tabla**: en ese canal está **la tabla** (la misma que `/leaderboard`) con el premio de los tres primeros (**5€, 3€ y 2€**). Se actualiza sola cada vez que cambian los puntos, editando el mismo mensaje y sin avisar a nadie.
 - **MVP de la semana**: cada **domingo a las 21:00** (hora de España), quien más puntos haya ganado en los últimos 7 días se lleva el rol **⭐ MVP de la semana** hasta el domingo siguiente.
 - **Temporadas**: el **día 1 de cada mes** se cierra la temporada: se guarda el podio, se anuncia, el primero se lleva el rol **👑 Campeón de temporada** y **la tabla vuelve a 0** (antes se hace una copia). Los logros, las fichas y el historial se mantienen. Se puede desactivar o cerrar a mano en `/settings` → ✨ Extras (solo la corona).
 

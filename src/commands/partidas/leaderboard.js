@@ -26,15 +26,17 @@ function leaderboardMessage(guild, page = 0) {
     .setTitle('🏆 LEADERBOARD')
     .setThumbnail(guild.iconURL({ size: 256 }));
 
+  const { prizes = [] } = db.getConfig(guild.id);
+  const prizeLine = prizes.slice(0, 3).map((p, i) => (p ? `${MEDALS[i]} **${p}**` : '')).filter(Boolean).join('  ·  ');
+
   if (!ranking.length) {
-    embed.setDescription('Todavía no se ha jugado ninguna partida.\nCrea una con `/game` 🎮');
+    embed.setDescription(`Todavía no se ha jugado ninguna partida.\nCrea una con \`/game\` 🎮${prizeLine ? `\n\n💶 **Premios:** ${prizeLine}` : ''}`);
     return { embeds: [embed], components: [] };
   }
 
   const lines = [];
   if (page === 0) {
     // Podio destacado
-    const { prizes = [] } = db.getConfig(guild.id);
     ranking.slice(0, 3).forEach(([id, pts], i) => {
       lines.push(`${MEDALS[i]} <@${id}>${prizes[i] ? `  💶 **${prizes[i]}**` : ''}\n> **${fmt(pts)}** pts  ·  ${record(id)}`);
     });

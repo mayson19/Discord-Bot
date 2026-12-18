@@ -160,4 +160,4 @@ async function welcome(member) {
   });
 }
 
-module.exports = { welcome, welcomeCard, ensureWelcomeChannel, canvas };
+module.exports = { welcome, welcomeCard, ensureWelcomeChannel };
