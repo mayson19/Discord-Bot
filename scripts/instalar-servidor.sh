@@ -31,11 +31,16 @@ fi
 cd "$DIR"
 npm ci --omit=dev --no-audit --no-fund
 
-# Navegador invisible para la captura de la tabla del salón de la fama. Si falla, el bot sigue igual (pone la tabla de /leaderboard).
+# Navegador invisible para la captura de la tabla del salón de la fama. Si falla, el bot sigue funcionando igual.
 say "Preparando la captura de la tabla (la primera vez tarda un par de minutos)…"
 sudo apt-get install -y fonts-noto-color-emoji >/dev/null 2>&1 || true
-sudo npx --yes playwright-core install-deps chromium >/dev/null 2>&1 || echo "   ⚠️ No se pudieron instalar las librerías del navegador."
-npx --yes playwright-core install chromium >/dev/null 2>&1 || echo "   ⚠️ No se pudo descargar el navegador: en el salón de la fama saldrá la tabla de /leaderboard."
+sudo env "PATH=$PATH" npx --yes playwright-core install-deps chromium 2>&1 | tail -n 3 || true
+npx --yes playwright-core install chromium 2>&1 | tail -n 3 || true
+if node -e "require('playwright-core').chromium.launch({args:['--no-sandbox','--disable-dev-shm-usage']}).then((b)=>b.close())" 2>/tmp/captura-error.txt; then
+  echo "✅ Captura de la tabla lista."
+else
+  echo "❌ La captura de la tabla NO funciona. Manda una foto de esto:"; head -n 5 /tmp/captura-error.txt
+fi
 
 # Pregunta un dato hasta que se escriba algo válido.
 ask() { # ask <variable> <texto> <regex> [secreto]

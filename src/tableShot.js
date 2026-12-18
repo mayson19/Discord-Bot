@@ -1,6 +1,6 @@
 // Captura de la tabla de la web (la misma que se ve en «Leaderboard»), para subirla al salón de la fama.
 // Abre la web en un navegador invisible dentro del propio servidor, le hace la foto y lo cierra.
-// Si el navegador no está instalado, devuelve null y se usa la tabla normal de /leaderboard.
+// Si el navegador no está instalado, devuelve null (y lo dice en el registro del bot).
 
 let warned = false;
 
@@ -28,7 +28,7 @@ async function tableShot(guild) {
     if (await page.evaluate(() => document.body.dataset.listo) !== '1') throw new Error('la página de la captura dio error');
     return await page.locator('#main').screenshot({ type: 'png' });
   } catch (e) {
-    if (!warned || !/Executable doesn't exist|install/i.test(e.message)) console.error('[captura tabla]', e.message.split('\n')[0]);
+    if (!warned || !/Executable doesn't exist|install/i.test(e.message)) console.error('❌ [captura tabla]', e.message.split('\n')[0], '→ vuelve a ejecutar el comando de actualizar el bot.');
     warned = true;
     return null;
   } finally {
