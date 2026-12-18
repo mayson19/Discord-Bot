@@ -38,6 +38,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
    - Cada jugador del equipo ganador: **+1000 + 50 × diferencia**
    - Cada jugador del equipo perdedor: **−500 − 50 × diferencia**
    - **Rachas**: quien gana y llega a 3 victorias seguidas (o más) suma **+100** extra (configurable).
+   - **Nadie baja de 0**: si al perder te tocaría quedar en negativo, te quedas en 0 (y si la partida se anula o se corrige, se te devuelve justo lo que se te quitó).
 4. El mensaje de resultados trae **🔁 Revancha** (mismos equipos) y **🔀 Rebarajar equipos**.
 5. A cada jugador le llega un **mensaje privado** con su resultado: puntos ganados o perdidos, puesto en la tabla (si sube o baja), racha, si gana o pierde el rol TOP 3, la tabla y un gif. Si alguien tiene los MD cerrados, simplemente no le llega.
 

@@ -44,8 +44,10 @@ function revertPoints(game) {
 /** Pone (o corrige) el resultado de una partida y reparte los puntos. */
 function setResult(game, r1, r2) {
   revertPoints(game);
-  const { changes, winnerIdx, diff, streaks } = computeChanges(game, r1, r2);
-  db.addPoints(game.guildId, onlyCounted(game, changes));
+  const computed = computeChanges(game, r1, r2);
+  // Nadie baja de 0: se guarda lo que se ha restado de verdad (así, si se anula o corrige, se devuelve justo eso)
+  const changes = { ...computed.changes, ...db.addPoints(game.guildId, onlyCounted(game, computed.changes)) };
+  const { winnerIdx, diff, streaks } = computed;
   db.updateGame(game.id, { status: 'terminada', result: [r1, r2], pointChanges: changes, streaks, finishedAt: game.finishedAt ?? Date.now() });
   const bets = require('./bets').settleBets(game); // fichas: doble para quien acertó
   return { changes, winnerIdx, diff, streaks, bets };

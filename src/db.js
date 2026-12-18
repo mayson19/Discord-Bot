@@ -44,6 +44,13 @@ const DEFAULT_CONFIG = {
 };
 if (fs.existsSync(FILE)) db = { ...db, ...JSON.parse(fs.readFileSync(FILE, 'utf8')) };
 for (const [k, v] of Object.entries(EMPTY())) db[k] ??= v;
+// En la tabla no hay puntos negativos: quien tuviera menos de 0 se queda en 0
+function noNegatives() {
+  for (const guildPoints of Object.values(db.points)) {
+    for (const [userId, p] of Object.entries(guildPoints)) if (p < 0) guildPoints[userId] = 0;
+  }
+}
+noNegatives();
 
 function save() {
   fs.mkdirSync(DATA_DIR, { recursive: true });
@@ -92,15 +99,24 @@ module.exports = {
     return db.games[id];
   },
   getPoints: (guildId, userId) => db.points[guildId]?.[userId] ?? 0,
-  /** Suma (o resta, si es negativo) puntos a varios usuarios. changes = { userId: delta } */
+  /**
+   * Suma (o resta, si es negativo) puntos a varios usuarios. changes = { userId: delta }
+   * Nadie baja de 0. Devuelve lo que se ha sumado/restado de verdad a cada uno (p. ej. -200 si solo tenía 200).
+   */
   addPoints(guildId, changes) {
     const guildPoints = (db.points[guildId] ??= {});
-    for (const [userId, delta] of Object.entries(changes)) guildPoints[userId] = (guildPoints[userId] ?? 0) + delta;
+    const applied = {};
+    for (const [userId, delta] of Object.entries(changes)) {
+      const before = guildPoints[userId] ?? 0;
+      guildPoints[userId] = Math.max(0, before + delta);
+      applied[userId] = guildPoints[userId] - before;
+    }
     save();
+    return applied;
   },
-  /** Pone los puntos de un usuario a un valor exacto. */
+  /** Pone los puntos de un usuario a un valor exacto (como mínimo 0). */
   setPoints(guildId, userId, value) {
-    (db.points[guildId] ??= {})[userId] = value;
+    (db.points[guildId] ??= {})[userId] = Math.max(0, value);
     save();
   },
   removePlayer(guildId, userId) {
@@ -251,6 +267,7 @@ module.exports = {
   importAll(data) {
     if (!data || typeof data !== 'object' || !data.games || !data.points) throw new Error('El archivo no es una copia válida del bot.');
     db = { ...EMPTY(), ...data };
+    noNegatives();
     save();
   },
   getTop3Holders: (guildId) => db.top3[guildId] ?? [],
