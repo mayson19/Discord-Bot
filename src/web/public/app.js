@@ -1,6 +1,7 @@
 'use strict';
 // Panel web de Plebeyos. Una sola página que cambia de pantalla con el #hash de la dirección.
 
+const COIN = '<svg class="coin" viewBox="0 0 24 24" aria-label="fichas"><circle cx="12" cy="12" r="10" fill="#f2b84b"/><circle cx="12" cy="12" r="7" fill="none" stroke="#b97d1f" stroke-width="1.6"/><path d="M12 8.2v7.6M9.6 10.2h4.8M9.6 13.8h4.8" stroke="#8a5a12" stroke-width="1.6" stroke-linecap="round"/><circle cx="8.4" cy="7.6" r="1.6" fill="#fff3cf" opacity=".7"/></svg>';
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -103,7 +104,7 @@ function header(title) {
     <p class="hello">${title ? `<b>${esc(title)}</b>` : `${hi}, <b>${esc(m.member.name)}</b>`}</p>
     <div class="grow"></div>
     <span class="chip">🏅 <b>${fmt(m.points)}</b> pts${m.position ? ` · #${m.position}` : ''}</span>
-    <span class="chip">🪙 <b>${fmt(m.chips)}</b></span>
+    <span class="chip">${COIN} <b>${fmt(m.chips)}</b></span>
     <a href="#/perfil/${m.user.id}">${m.member.avatar ? `<img class="me-av" src="${esc(m.member.avatar)}" alt="">` : av(m.member, 'me-av')}</a>
   </div>`;
 }
@@ -261,7 +262,7 @@ async function homeView() {
         <a href="#/temporadas"><span class="ic">🗓️</span><span class="t">Temporada ${lb.season.number}<small>${lb.season.endsAt ? `Se cierra ${until(lb.season.endsAt)}` : 'Cierre manual'}</small></span><span class="arr">›</span></a>
         <a href="${lb.weekly ? `#/perfil/${lb.weekly.id}` : '#/temporadas'}"><span class="ic">⭐</span><span class="t">MVP de la semana<small>${lb.weekly ? `${esc(lb.weekly.name)} · +${fmt(lb.weekly.points)}` : 'Se elige el domingo a las 21:00'}</small></span><span class="arr">›</span></a>
         <a href="#/perfil/${m.user.id}"><span class="ic">🏅</span><span class="t">Tus logros<small>${unlocked} de ${myProf.achievements.length} conseguidos</small></span><span class="arr">›</span></a>
-        <a href="#/fichas"><span class="ic">🪙</span><span class="t">Tus fichas<small>${fmt(myProf.chips.balance)} · ${myProf.chips.won} apuestas ganadas</small></span><span class="arr">›</span></a>
+        <a href="#/fichas"><span class="ic">${COIN}</span><span class="t">Tus fichas<small>${fmt(myProf.chips.balance)} · ${myProf.chips.won} apuestas ganadas</small></span><span class="arr">›</span></a>
       </div>
     </div>
   </div>`;
@@ -273,7 +274,7 @@ async function tableView(mode = 'puntos') {
   let rows;
   let title;
   if (mode === 'fichas') {
-    rows = (await get('/api/chips')).map((r) => ({ ...r, value: r.balance, unit: '🪙', points: r.balance, wins: 0, losses: 0 }));
+    rows = (await get('/api/chips')).map((r) => ({ ...r, value: r.balance, unit: COIN, points: r.balance, wins: 0, losses: 0 }));
     title = 'Los más ricos en fichas';
   } else {
     const lb = await get('/api/leaderboard');
@@ -334,7 +335,7 @@ async function profileView(id) {
         <div><small>Mejor racha</small><b>${p.streak.best}</b></div>
         <div><small>MVP</small><b>⭐ ${p.mvp}</b></div>
         <div><small>MVP semanal</small><b>📅 ${p.weekly}</b></div>
-        <div><small>Fichas</small><b>🪙 ${fmt(p.chips.balance)}</b></div>
+        <div><small>Fichas</small><b>${COIN} ${fmt(p.chips.balance)}</b></div>
         <div><small>Apuestas</small><b>${p.chips.won}✅ ${p.chips.lost}❌</b></div>
       </div></section>
       <section class="card"><h2>🏅 Logros · ${p.achievements.filter((a) => a.unlocked).length}/${p.achievements.length}</h2>
@@ -408,7 +409,7 @@ const ADMIN_TABS = {
         <div id="ms"></div><div class="picked" id="picked" style="margin:12px 0"></div><button class="btn danger" id="rp">Reiniciar a los elegidos</button></section></div>`;
     memberSearch($('#ps', el), async (m) => {
       const prof = await get(`/api/profile/${m.id}`);
-      $('#pe', el).innerHTML = `<div class="li">${av(m)}<div class="grow"><b>${esc(m.name)}</b><small>${fmt(prof.points)} pts · ${prof.wins}V ${prof.losses}D · 🪙 ${fmt(prof.chips.balance)}</small></div></div>
+      $('#pe', el).innerHTML = `<div class="li">${av(m)}<div class="grow"><b>${esc(m.name)}</b><small>${fmt(prof.points)} pts · ${prof.wins}V ${prof.losses}D · ${COIN} ${fmt(prof.chips.balance)}</small></div></div>
         <div class="form two" style="margin-top:14px">
           <label class="f">Puntos exactos<input class="in" type="number" id="pv" value="${prof.points}"></label>
           <label class="f">Sumar o restar<input class="in" type="number" id="pd" placeholder="Ej: 200 o -200"></label>
