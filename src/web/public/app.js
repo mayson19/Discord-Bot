@@ -131,22 +131,14 @@ function notMemberView() {
   </div></div>`;
 }
 
-/** Podio del 1º al 3º. Los puestos sin nadie salen como «Libre»; prizes = premio de cada puesto (5€, 3€, 2€). */
+/** Podio del 1º al 3º; prizes = premio de cada puesto (5€, 3€, 2€). */
 function podium(rows, prizes = []) {
   const colors = ['#f2b84b', '#4d8dff', '#ff3d9a'];
   const order = [1, 0, 2];
   const prize = (i) => (prizes[i] ? `<div class="prize">💶 ${esc(prizes[i])}</div>` : '');
   return `<div class="podium">${order.map((i) => {
     const r = rows[i];
-    if (!r) {
-      return `<a class="pod p${i + 1} free" href="#/partidas">
-      <div class="star">${star(i + 1, colors[i])}</div>
-      <span class="noav">?</span>
-      <div class="name">Libre</div>
-      <div class="user">¡Juega y ocupa este puesto!</div>
-      ${prize(i)}
-    </a>`;
-    }
+    if (!r) return '<div></div>';
     return `<a class="pod p${i + 1}" href="#/perfil/${r.id}">
       <div class="star">${star(i + 1, colors[i])}</div>
       ${av(r)}
@@ -253,7 +245,7 @@ async function homeView() {
         <div class="stats"><span>🎮 <b>${fmt(lb.games)}</b> partidas</span><span>👥 <b>${fmt(lb.rows.length)}</b> jugadores</span>${lb.season.endsAt ? `<span>⏳ Acaba <b>${until(lb.season.endsAt)}</b></span>` : ''}</div>
         ${m.guild.icon || m.bot.avatar ? `<img class="bot" src="${esc(m.guild.icon || m.bot.avatar)}" alt="">` : ''}
       </section>
-      <section class="card"><h2>🏆 Top de la temporada <a href="#/tabla">Ver tabla →</a></h2>${podium(lb.rows, lb.prizes)}</section>
+      <section class="card"><h2>🏆 Top de la temporada <a href="#/tabla">Ver tabla →</a></h2>${lb.rows.length ? podium(lb.rows, lb.prizes) : '<div class="empty">Todavía no hay nadie en la tabla.</div>'}</section>
       <section><h2 style="font-size:19px;margin:6px 0 14px;display:flex;justify-content:space-between">Últimas partidas <a class="see" href="#/partidas">Ver todas</a></h2>
         <div class="games">${games.map(gameCard).join('') || '<div class="empty">Sin partidas todavía.</div>'}</div></section>
     </div>
@@ -301,11 +293,26 @@ async function tableView(mode = 'puntos') {
   $('#main').innerHTML = `${header()}
     <h1 class="title">🏆 Leaderboard</h1><p class="sub">${esc(title)}</p>
     <div class="tabs">${[['puntos', 'Temporada'], ['semana', 'Esta semana'], ['fichas', 'Fichas']].map(([k, l]) => `<button data-t="${k}" class="${k === mode ? 'on' : ''}">${l}</button>`).join('')}</div>
-    ${podium(rows, prizes)}
-    ${rows.length ? '' : `<div class="card cta"><div><b>${mode === 'semana' ? 'Nadie ha ganado puntos estos 7 días' : mode === 'fichas' ? 'Nadie tiene fichas todavía' : 'Todavía nadie tiene puntos esta temporada'}</b><small>Crea una partida y entra en el podio${prizes.length ? ': el 1º se lleva ' + esc(prizes[0]) : ''}.</small></div><a class="btn main" href="#/partidas">🎮 Crear partida</a></div>`}
+    ${rows.length ? podium(rows, prizes) : '<div class="empty">Todavía no hay nadie aquí.</div>'}
     <div class="rows">${rows.slice(3).map((r) => row(r, max, extra(r), meId)).join('')}</div>
     ${mine && mine.pos > 3 ? `<div class="sticky-me">${row(mine, max, '', meId)}</div>` : ''}`;
   $$('.tabs button').forEach((b) => { b.onclick = () => tableView(b.dataset.t).catch(showError); });
+}
+
+/** Solo la usa el bot: la tabla de la temporada tal cual, para hacerle la captura que sube al salón de la fama. */
+async function captureView(token) {
+  document.body.classList.add('captura');
+  const lb = await get(`/api/captura?t=${encodeURIComponent(token)}`);
+  const rows = lb.rows.slice(0, 10).map((r) => ({ ...r, value: r.points }));
+  const max = Math.max(...rows.map((r) => r.value), 1);
+  const extra = (r) => (r.streak >= 3 ? `<span class="pill up">🔥 ${r.streak}</span>` : r.week ? `<span class="pill ${r.week > 0 ? 'up' : 'down'}">${signed(r.week)} esta semana</span>` : '');
+  $('#main').innerHTML = `<h1 class="title">🏆 Leaderboard</h1><p class="sub">Temporada ${esc(lb.season.number)}</p>
+    ${rows.length ? podium(rows, lb.prizes) : '<div class="empty">Todavía no hay nadie aquí.</div>'}
+    <div class="rows">${rows.slice(3).map((r) => row(r, max, extra(r))).join('')}</div>`;
+  // Espera a que carguen las fotos y las letras antes de avisar de que ya se puede hacer la captura
+  await Promise.all([...document.images].map((img) => (img.complete ? 0 : new Promise((ok) => { img.onload = ok; img.onerror = ok; }))));
+  await document.fonts.ready;
+  document.body.dataset.listo = '1';
 }
 
 async function gamesView() {
@@ -757,6 +764,8 @@ async function route() {
 }
 
 (async () => {
+  const captura = new URLSearchParams(location.search).get('captura');
+  if (captura) return captureView(captura).catch((e) => { document.body.dataset.listo = 'error'; showError(e); });
   state.pub = await get('/api/public').catch(() => null);
   try {
     state.me = await get('/api/me');

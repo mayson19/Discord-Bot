@@ -451,13 +451,11 @@ svg.coin { width: 1.05em; height: 1.05em; vertical-align: -.17em; display: inlin
 textarea.in.drop { border-color: var(--salmon); box-shadow: 0 0 0 3px rgba(232, 119, 95, .3); }
 .dc-desc + .dc-img, .dc-img + .dc-desc { margin-top: 10px; }
 
-/* Podio: premio y puestos libres */
+/* Podio: premio de cada puesto */
 .pod .prize { display: inline-block; margin-top: 14px; padding: 6px 14px; border-radius: 99px; font-size: 14px; font-weight: 800; color: #1a0a0d; background: var(--c); box-shadow: inset 0 1px 0 rgba(255, 255, 255, .45), 0 6px 16px color-mix(in srgb, var(--c) 35%, transparent); }
-.pod.free .noav { display: inline-grid; place-items: center; font-size: 34px; font-weight: 800; color: color-mix(in srgb, var(--c) 80%, #fff); background: rgba(255, 255, 255, .04); border: 2px dashed color-mix(in srgb, var(--c) 60%, transparent); box-shadow: none; }
-.pod.free .name { color: var(--muted); }
-.pod.free .user { color: var(--dim); }
-.cta { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.cta b { display: block; font-size: 17px; }
-.cta small { color: var(--muted); font-size: 14px; }
-@media (max-width: 760px) { .pod .prize { font-size: 12px; padding: 4px 9px; } .pod.free .noav { font-size: 24px; } }
-.cta .btn { width: auto; flex: none; padding-left: 22px; padding-right: 22px; }
+@media (max-width: 760px) { .pod .prize { font-size: 12px; padding: 4px 9px; } }
+
+/* Captura de la tabla para el salón de la fama (la hace el bot) */
+body.captura .shell { max-width: 900px; padding: 16px; min-height: 0; }
+body.captura .main { padding: 26px 28px 30px; }
+body.captura .row { pointer-events: none; }

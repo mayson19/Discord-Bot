@@ -31,6 +31,12 @@ fi
 cd "$DIR"
 npm ci --omit=dev --no-audit --no-fund
 
+# Navegador invisible para la captura de la tabla del salón de la fama. Si falla, el bot sigue igual (pone la tabla de /leaderboard).
+say "Preparando la captura de la tabla (la primera vez tarda un par de minutos)…"
+sudo apt-get install -y fonts-noto-color-emoji >/dev/null 2>&1 || true
+sudo npx --yes playwright-core install-deps chromium >/dev/null 2>&1 || echo "   ⚠️ No se pudieron instalar las librerías del navegador."
+npx --yes playwright-core install chromium >/dev/null 2>&1 || echo "   ⚠️ No se pudo descargar el navegador: en el salón de la fama saldrá la tabla de /leaderboard."
+
 # Pregunta un dato hasta que se escriba algo válido.
 ask() { # ask <variable> <texto> <regex> [secreto]
   local value

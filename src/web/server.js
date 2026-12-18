@@ -1,6 +1,7 @@
 // Panel web del bot: tabla, perfiles, partidas y panel de administración para la corona.
 // Se activa poniendo DISCORD_CLIENT_SECRET y WEB_URL en el .env.
 const http = require('node:http');
+const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const auth = require('./auth');
@@ -71,6 +72,15 @@ function sameOrigin(req) {
   try { return new URL(origin).host === req.headers.host || new URL(origin).host === new URL(process.env.WEB_URL).host; } catch { return false; }
 }
 
+/** Llaves de un solo uso para que el bot abra la página de la captura de la tabla (nadie más puede). */
+const captureKeys = new Map(); // llave -> id del servidor
+function newCaptureKey(guildId) {
+  const key = crypto.randomBytes(24).toString('hex');
+  captureKeys.set(key, guildId);
+  setTimeout(() => captureKeys.delete(key), 60 * 1000).unref();
+  return key;
+}
+
 function createServer(client) {
   const guildId = process.env.GUILD_ID;
   return http.createServer(async (req, res) => {
@@ -94,6 +104,17 @@ function createServer(client) {
       if (p === '/api/public') {
         const guild = client.guilds.cache.get(guildId);
         return send(res, 200, { guild: guild?.name ?? null, guildIcon: guild?.iconURL({ size: 256, extension: 'png' }) ?? null, botAvatar: client.user?.displayAvatarURL({ size: 256, extension: 'png' }) ?? null });
+      }
+
+      // --- Datos de la tabla para la captura del salón de la fama (solo con la llave que crea el propio bot)
+      if (p === '/api/captura') {
+        const key = url.searchParams.get('t');
+        const forGuild = key && captureKeys.get(key);
+        if (!forGuild) return send(res, 404, { error: 'No encontrado.' });
+        captureKeys.delete(key);
+        const guild = client.guilds.cache.get(forGuild);
+        if (!guild) return send(res, 503, { error: 'El bot todavía está arrancando.' });
+        return send(res, 200, await api.leaderboard({ guild }));
       }
 
       // --- ¿Está esta persona en el servidor? Solo dice sí o no, y solo a las webs de SITE_ORIGINS.
@@ -183,4 +204,4 @@ function startWeb(client) {
   return server;
 }
 
-module.exports = { startWeb, createServer };
+module.exports = { startWeb, createServer, newCaptureKey };

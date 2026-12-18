@@ -1,5 +1,6 @@
-// Clasificación en #🏆-salón-de-la-fama: la tabla normal (la misma que /leaderboard, con los premios) en un solo mensaje.
+// Clasificación en #🏆-salón-de-la-fama: una captura de la tabla de la web (con los premios) en un solo mensaje.
 // Se actualiza sola cada vez que cambian los puntos: se edita el mismo mensaje, sin avisar a nadie.
+// Si no se puede hacer la captura (falta el navegador en el servidor), se pone la tabla de /leaderboard.
 const db = require('./db');
 
 async function updateBoard(guild) {
@@ -7,8 +8,10 @@ async function updateBoard(guild) {
   const { leaderboardMessage } = require('./commands/partidas/leaderboard');
   const channel = guild.channels.cache.get(db.getConfig(guild.id).hallChannel) ?? await hall.ensureHallChannel(guild).catch(() => null);
   if (!channel) return;
-  const { embeds } = leaderboardMessage(guild);
-  const payload = { content: '', embeds, components: [], allowedMentions: { parse: [] } };
+  const shot = await require('./tableShot').tableShot(guild);
+  const payload = shot
+    ? { content: '', embeds: [], components: [], files: [{ attachment: shot, name: 'tabla.png' }], attachments: [], allowedMentions: { parse: [] } }
+    : { content: '', embeds: leaderboardMessage(guild).embeds, components: [], attachments: [], allowedMentions: { parse: [] } };
   const key = `hallBoard:${guild.id}`;
   const saved = db.getMeta(key) ?? {};
   // Versión anterior: imagen + mensaje con el top 3. Se borran y se deja solo la tabla.
