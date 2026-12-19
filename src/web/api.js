@@ -128,7 +128,7 @@ async function gameView(guild, g) {
     mvp: g.mvp ?? [], bets: bets.totals(g),
     voted: [0, 1].map((t) => Boolean(g.reports?.[t])),
     waiting: waitingReady(g), ready: Array.isArray(g.ready) ? g.ready : [], teamsReady: teamsReady(g), creatorId: g.creatorId,
-    teamSkill: g.teamSkill ?? null,
+    teamSkill: g.teamSkill ?? null, past: Boolean(g.past),
     unlisted: g.mode === 'equilibrado' && g.status === 'abierta' ? (g.unlisted ?? []).map((id) => names[id]?.name ?? 'alguien') : [],
     dispute: g.status === 'abierta' && g.dispute ? [0, 1].map((t) => (g.reports?.[t] ? { by: names[g.reports[t].by]?.name ?? null, r1: g.reports[t].r1, r2: g.reports[t].r2 } : null)) : null,
   };
@@ -451,6 +451,38 @@ const ACTIONS = {
     setResult(g, r1, r2);
     log(guild, { title: `✏️ Resultado corregido (web) · partida #${g.id}`, text: `${before} → **${r1} - ${r2}**`, user: member, type: 'warn' });
     return { ok: `Partida #${g.id} corregida a ${r1} - ${r2}.`, warn: await syncTop3(guild) };
+  },
+  /** Añadir a mano una partida que ya se jugó: equipos elegidos por el admin, resultado y cuándo fue. */
+  async gamePast({ guild, member }, { teams, r1, r2, playedAt }) {
+    if (!Array.isArray(teams) || teams.length !== 2) fail(400, 'Faltan los dos equipos.');
+    const [t1, t2] = teams.map((t) => ids(t));
+    if (!t1.length || !t2.length) fail(400, 'Cada equipo necesita al menos un jugador.');
+    if (t1.length !== t2.length) fail(400, `Los equipos tienen que ser del mismo tamaño (ahora ${t1.length} contra ${t2.length}).`);
+    if (t1.length > 5) fail(400, 'Como mucho 5 por equipo.');
+    if (new Set([...t1, ...t2]).size !== t1.length * 2) fail(400, 'Hay un jugador repetido.');
+    r1 = int(r1, 0, 999, 'Resultado'); r2 = int(r2, 0, 999, 'Resultado');
+    const bad = scoreProblem(r1, r2);
+    if (bad) fail(400, bad.replace(/\*\*/g, ''));
+    const now = Date.now();
+    const at = playedAt == null || playedAt === '' ? now : Number(playedAt);
+    if (!Number.isFinite(at) || at > now + 60e3) fail(400, 'La fecha no puede ser en el futuro.');
+    if (at < now - 90 * 864e5) fail(400, 'Solo se pueden añadir partidas de los últimos 90 días.');
+    const g = db.createGame({
+      guildId: guild.id, channelId: db.getConfig(guild.id).gamesChannel ?? null, creatorId: member.id,
+      format: t1.length * 2, teams: [t1, t2], mode: 'aleatorio', past: true, status: 'abierta',
+      createdAt: at, startedAt: at, finishedAt: at,
+    });
+    const { changes, winnerIdx } = setResult(g, r1, r2);
+    const names = byId(await whoMany(guild, [...t1, ...t2]));
+    const sign = (n) => (n >= 0 ? `+${fmt(n)}` : `-${fmt(-n)}`);
+    const line = (t) => t.map((id) => `<@${id}> ${sign(changes[id] ?? 0)}`).join(', ');
+    log(guild, {
+      title: `📝 Partida ya jugada añadida (web) · #${g.id} · ${r1} - ${r2}`,
+      text: `**Ganadores:** ${line(teams[winnerIdx])}\n**Perdedores:** ${line(teams[1 - winnerIdx])}\nJugada: <t:${Math.floor(at / 1000)}:f>`,
+      user: member, type: 'warn',
+    });
+    const nameList = (t) => t.map((id) => `${names[id]?.name ?? 'alguien'} ${sign(changes[id] ?? 0)}`).join(', ');
+    return { ok: `Partida #${g.id} añadida (${r1} - ${r2}). Ganan: ${nameList([t1, t2][winnerIdx])}. Pierden: ${nameList([t1, t2][1 - winnerIdx])}.`, warn: await syncTop3(guild) };
   },
   async gameVoid({ guild, member }, { gameId }) {
     const g = db.getGame(gameId);

@@ -166,7 +166,7 @@ function gameCard(g) {
   const w = g.result ? (g.result[0] > g.result[1] ? 0 : 1) : -1;
   const p = (x) => `<div class="p">${av(x)}<span class="${w >= 0 && g.teams[w].includes(x) ? 'win' : ''}">${esc(x.name)}</span>${x.change != null && g.status === 'terminada' ? `<span class="ch">${signed(x.change)}</span>` : ''}${g.mvp.includes(x.id) ? ' ⭐' : ''}</div>`;
   const label = { abierta: '🟢 En juego', terminada: '✅ Terminada', anulada: '🚫 Anulada', cancelada: '✖ Cancelada' }[g.status];
-  return `<div class="game"><div class="gh"><span>#${g.id} · ${g.format}s${g.mode === 'equilibrado' ? ' · ⚖️' : ''}</span><span>${label} · ${ago(g.finishedAt ?? g.createdAt)}</span></div>
+  return `<div class="game"><div class="gh"><span>#${g.id} · ${g.format}s${g.mode === 'equilibrado' ? ' · ⚖️' : ''}${g.past ? ' · 📝 añadida a mano' : ''}</span><span>${label} · ${ago(g.finishedAt ?? g.createdAt)}</span></div>
     <div class="teams"><div class="t">${g.teams[0].map(p).join('')}</div><div class="score">${g.result ? `${g.result[0]} - ${g.result[1]}` : 'vs'}</div><div class="t">${g.teams[1].map(p).join('')}</div></div>${g.teamSkill && g.status === 'abierta' ? `<div class="lvl"><span>Nivel ${g.teamSkill[0]}</span><span>Nivel ${g.teamSkill[1]}</span></div>` : ''}${g.unlisted?.length ? `<div class="lvlwarn">⚠️ Sin nivel (cuentan 0): <b>${g.unlisted.map(esc).join(', ')}</b>. Añádelos en Admin → ⚖️ Niveles.</div>` : ''}${voteBox(g)}</div>`;
 }
 
@@ -219,6 +219,49 @@ function reportBox(g) {
 function bindReports(root, games) {
   $$('[data-report]', root).forEach((b) => { b.onclick = () => reportBox(games.find((g) => g.id === Number(b.dataset.report))); });
   $$('[data-ready]', root).forEach((b) => { b.onclick = () => actMe('gameReady', { gameId: Number(b.dataset.ready) }).then(() => route(), () => {}); });
+}
+
+/** Formulario del admin para añadir una partida que ya se jugó. */
+function pastGameForm(el) {
+  const pad = (n) => String(n).padStart(2, '0');
+  const d = new Date();
+  const local = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  el.innerHTML = `<div class="pastg">
+      <div class="pt"><b>🔵 Team 1</b><div data-s="0"></div><div class="picked" data-p="0"></div></div>
+      <div class="pt"><b>🔴 Team 2</b><div data-s="1"></div><div class="picked" data-p="1"></div></div>
+    </div>
+    <div class="form two" style="margin-top:14px">
+      <label class="f">Resultado<span class="pscore"><input class="in" type="number" min="0" id="pr1" placeholder="T1"><b>-</b><input class="in" type="number" min="0" id="pr2" placeholder="T2"></span></label>
+      <label class="f">Cuándo se jugó<input class="in" type="datetime-local" id="pwhen" value="${local}" max="${local}"></label>
+    </div>
+    <p class="sub" id="psum" style="margin:12px 0"></p>
+    <button class="btn main" id="padd">Añadir partida</button>`;
+  const teams = [[], []];
+  const draw = () => {
+    [0, 1].forEach((i) => {
+      const box = $(`[data-p="${i}"]`, el);
+      box.innerHTML = teams[i].map((m) => `<span data-id="${m.id}" title="Quitar">${esc(m.name)} ✕</span>`).join('') || '<small class="sub">Nadie todavía</small>';
+      $$('span', box).forEach((sp) => { sp.onclick = () => { teams[i] = teams[i].filter((x) => x.id !== sp.dataset.id); draw(); }; });
+    });
+    const r1 = $('#pr1', el).value; const r2 = $('#pr2', el).value;
+    const n = `${teams[0].length} contra ${teams[1].length}`;
+    const win = r1 !== '' && r2 !== '' && Number(r1) !== Number(r2) ? (Number(r1) > Number(r2) ? 0 : 1) : -1;
+    $('#psum', el).innerHTML = `${n}${win >= 0 && teams[win].length ? ` · gana <b>${teams[win].map((m) => esc(m.name)).join(', ')}</b>` : ''}`;
+  };
+  [0, 1].forEach((i) => memberSearch($(`[data-s="${i}"]`, el), (m) => {
+    if (teams.some((t) => t.some((x) => x.id === m.id))) return toast(`${m.name} ya está en un equipo.`, true);
+    if (teams[i].length >= 5) return toast('Como mucho 5 por equipo.', true);
+    teams[i].push(m); draw();
+  }, `Añadir al Team ${i + 1}…`));
+  $('#pr1', el).oninput = draw; $('#pr2', el).oninput = draw;
+  draw();
+  $('#padd', el).onclick = async () => {
+    const when = $('#pwhen', el).value;
+    const body = { teams: teams.map((t) => t.map((m) => m.id)), r1: Number($('#pr1', el).value), r2: Number($('#pr2', el).value), playedAt: when ? new Date(when).getTime() : null };
+    if ($('#pr1', el).value === '' || $('#pr2', el).value === '') return toast('Pon el resultado.', true);
+    if (!(await confirmBox('Añadir partida ya jugada', `**${teams[0].map((m) => m.name).join(', ') || '—'}** ${body.r1} - ${body.r2} **${teams[1].map((m) => m.name).join(', ') || '—'}**\nSe suman y restan los puntos ahora.`, 'Añadir', false))) return;
+    act('gamePast', body).then(reload, () => {});
+  };
 }
 
 /** Formulario para crear una partida (miembros y admins). */
@@ -650,9 +693,11 @@ const ADMIN_TABS = {
     const others = d.open.filter((g) => !g.dispute);
     el.innerHTML = `${disputes.length ? `<h2 style="margin:0 0 14px">⚠️ En disputa (${disputes.length})</h2><p class="sub">Los dos equipos han puesto resultados distintos. Elige cuál vale o pon el correcto a mano.</p><div class="games">${disputes.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('')}</div>` : ''}
       <section class="card" ${disputes.length ? 'style="margin-top:26px"' : ''}><h2>➕ Crear partida</h2><p class="sub">Se publica en #crear-partida con sus botones, igual que si la creas en Discord.</p><div id="newg"></div></section>
+      <section class="card" style="margin-top:20px"><h2>📝 Añadir partida ya jugada</h2><p class="sub">Para una partida que ya se jugó y no se apuntó: eliges los dos equipos, el resultado y cuándo fue. Los puntos se suman y restan igual que en una partida normal (sin apuestas ni MVP) y queda en el registro. Si te equivocas, la puedes corregir o anular abajo, en «Terminadas».</p><div id="pastg"></div></section>
       <h2 style="margin:26px 0 14px">🟢 Abiertas</h2><div class="games">${others.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">No hay partidas abiertas.</div>'}</div>
       <h2 style="margin:26px 0 14px">📜 Terminadas (corregir o anular)</h2><div class="games">${recent.map((g) => gameCard(g).replace(/<\/div>$/, `${resultForm(g)}</div>`)).join('') || '<div class="empty">Sin partidas.</div>'}</div>`;
     createGameForm($('#newg', el), { addMe: false, onCreate: (b) => act('gameCreate', b) });
+    pastGameForm($('#pastg', el));
     bindReports(el, d.open);
     $$('[data-pick]', el).forEach((b) => { b.onclick = () => { const [id, r1, r2] = b.dataset.pick.split(':').map(Number); act('gameResult', { gameId: id, r1, r2 }).then(reload, () => {}); }; });
     $$('[data-res]', el).forEach((b) => { b.onclick = () => act('gameResult', { gameId: Number(b.dataset.res), r1: Number($(`[data-r1="${b.dataset.res}"]`, el).value), r2: Number($(`[data-r2="${b.dataset.res}"]`, el).value) }).then(reload, () => {}); });
