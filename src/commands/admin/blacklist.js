@@ -25,7 +25,9 @@ module.exports = {
     .addSubcommand((s) => s.setName('añadir').setDescription('Mete a alguien en la lista negra (le llega un mensaje privado y se le banea)')
       .addUserOption((o) => o.setName('usuario').setDescription('La persona'))
       .addStringOption((o) => o.setName('id').setDescription('O su ID de Discord, si ya no está en el servidor'))
-      .addStringOption((o) => o.setName('motivo').setDescription('Se le dice en el mensaje privado').setMaxLength(500)))
+      .addStringOption((o) => o.setName('motivo').setDescription('Se le dice en el mensaje privado').setMaxLength(500))
+      .addAttachmentOption((o) => o.setName('gif').setDescription('Un GIF o imagen que le llega con el mensaje privado'))
+      .addStringOption((o) => o.setName('enlace_gif').setDescription('O el enlace de un GIF (Tenor, Giphy…)').setMaxLength(500)))
     .addSubcommand((s) => s.setName('quitar').setDescription('Saca a alguien de la lista negra y le quita el ban')
       .addUserOption((o) => o.setName('usuario').setDescription('La persona'))
       .addStringOption((o) => o.setName('id').setDescription('O su ID de Discord')))
@@ -66,12 +68,22 @@ module.exports = {
     }
     if (member && !member.bannable) return error(interaction, `No puedo banear a **${user.username}**: su rol está por encima del mío o me falta el permiso **Banear miembros**.`);
 
+    const linkText = interaction.options.getString('enlace_gif');
+    const gifUrl = linkText ? blacklist.cleanLink(linkText) : null;
+    if (linkText && !gifUrl) return error(interaction, 'El **enlace_gif** no es un enlace válido. Cópialo entero (empieza por https://).');
     await interaction.deferReply({ flags: MessageFlags.Ephemeral });
+    let gif = null;
+    const attachment = interaction.options.getAttachment('gif');
+    if (attachment) {
+      const saved = await blacklist.saveGif(user.id, attachment);
+      if (saved.error) return interaction.editReply(`❌ ${saved.error}`);
+      gif = saved.file;
+    }
     const reason = interaction.options.getString('motivo');
-    const r = await blacklist.add(guild, user, { reason, by: me });
+    const r = await blacklist.add(guild, user, { reason, by: me, gif, gifUrl });
     return interaction.editReply(`🚫 **${user.username}** está en la lista negra.\n`
       + `${r.banned ? '🔨 Baneado.' : `⚠️ No he podido banearle (${r.banError}). Si entra, le echaré igualmente.`}\n`
-      + `${r.dm ? '📩 Le ha llegado el mensaje privado.' : '📭 No le ha llegado el mensaje privado (tiene los MD cerrados o no comparte servidor con el bot).'}\n`
+      + `${r.dm ? `📩 Le ha llegado el mensaje privado${gif || gifUrl ? ' con el GIF' : ''}.` : '📭 No le ha llegado el mensaje privado (tiene los MD cerrados o no comparte servidor con el bot).'}\n`
       + 'Si alguien le quita el ban, el bot le vuelve a banear. Para dejarle volver: `/blacklist quitar`.');
   },
 };

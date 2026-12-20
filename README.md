@@ -6,7 +6,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 
 | Comando | Qué hace |
 |---|---|
-| `/blacklist añadir usuario (o id) [motivo]` · `quitar` · `lista` | Lista negra (solo admins). Le llega un mensaje privado con el motivo y se le banea. Si alguien le quita el ban, el bot le vuelve a banear; si aun así entra, le echa al momento. `/blacklist quitar` le saca de la lista y le quita el ban. Queda todo en #📋-registro. El bot necesita el permiso **Banear miembros**. |
+| `/blacklist añadir usuario (o id) [motivo] [gif] [enlace_gif]` · `quitar` · `lista` | Lista negra (solo admins). Le llega un mensaje privado («Te han mandao a tomar por culo de Plebeyos 2.0…») con el motivo y, si quieres, un GIF subido o un enlace de Tenor/Giphy, y se le banea. Si alguien le quita el ban, el bot le vuelve a banear; si aun así entra, le echa al momento. `/blacklist quitar` le saca de la lista y le quita el ban. Queda todo en #📋-registro. El bot necesita el permiso **Banear miembros**. |
 | `/game formato jugador1 jugador2 … [equipos]` | Crea una partida. Equipos **aleatorios** o **equilibrados por nivel** (según la lista de niveles del admin). Formatos: 2s, 4s, 6s, 8s y 10s. |
 | `/cola formato [equipos]` | Abre una cola con botón **Unirme**. Cuando se llena, crea la partida sola. |
 | `/perfil [usuario]` | Puntos, puesto, victorias, rachas, mejor compañero, últimas partidas, MVPs, fichas, títulos de temporada y **logros**. |
