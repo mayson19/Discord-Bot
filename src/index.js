@@ -12,7 +12,8 @@ if (!process.env.DISCORD_TOKEN) {
 process.on('unhandledRejection', (err) => console.error('Error no controlado:', err));
 
 const DISALLOWED_INTENTS = 4014;
-const BASE = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates];
+// GuildModeration: para enterarse cuando quitan un ban (lista negra)
+const BASE = [GatewayIntentBits.Guilds, GatewayIntentBits.GuildVoiceStates, GatewayIntentBits.GuildModeration];
 
 /**
  * Arranca el bot. Para las bienvenidas hace falta "Server Members Intent" (Developer Portal → Bot).
