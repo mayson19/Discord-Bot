@@ -6,6 +6,7 @@ Bot de Discord en **Node.js** con **discord.js v14**.
 
 | Comando | Qué hace |
 |---|---|
+| `/mote poner usuario mote` · `quitar` · `lista` | Motes fijos (solo admins). Si la persona se cambia el apodo, el bot se lo vuelve a poner al momento (también al arrancar y si sale y vuelve a entrar). `/mote quitar` le devuelve su nombre. Necesita **Server Members Intent** activado y que el bot tenga **Gestionar apodos** con su rol por encima. Al dueño del servidor no se le puede cambiar (Discord no lo deja). |
 | `/blacklist añadir usuario (o id) [motivo] [gif] [enlace_gif]` · `quitar` · `lista` | Lista negra (solo admins). Le llega un mensaje privado («Te han mandao a tomar por culo de Plebeyos 2.0…») con el motivo y, si quieres, un GIF subido o un enlace de Tenor/Giphy, y se le banea. Si alguien le quita el ban, el bot le vuelve a banear; si aun así entra, le echa al momento. `/blacklist quitar` le saca de la lista y le quita el ban. Queda todo en #📋-registro. El bot necesita el permiso **Banear miembros**. |
 | `/game formato jugador1 jugador2 … [equipos]` | Crea una partida. Equipos **aleatorios** o **equilibrados por nivel** (según la lista de niveles del admin). Formatos: 2s, 4s, 6s, 8s y 10s. |
 | `/cola formato [equipos]` | Abre una cola con botón **Unirme**. Cuando se llena, crea la partida sola. |

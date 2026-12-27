@@ -57,6 +57,8 @@ module.exports = {
     } catch (err) {
       console.error('❌ No pude preparar los niveles:', err.message);
     }
+    // Motes fijos: se ponen a quien se los haya cambiado con el bot apagado
+    require('../nicknames').enforceAll(guild).then((n) => n && console.log(`🏷️ ${n} mote(s) fijo(s) puesto(s) otra vez.`)).catch((e) => console.error('[motes]', e.message));
     const crown = ensureCrownRole(guild);
     console.log(crown ? `👑 Corona (único que cambia puntos): ${crown.name}` : '👑 Sin rol de corona: solo el dueño del servidor cambia puntos.');
 

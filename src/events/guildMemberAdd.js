@@ -8,6 +8,8 @@ module.exports = {
     // Lista negra: se le echa antes de darle la bienvenida
     const blocked = await require('../blacklist').onJoin(member).catch((e) => { console.error('[lista negra]', e.message); return false; });
     if (blocked) return;
+    // Si tenía mote fijo y vuelve, se le pone otra vez
+    require('../nicknames').enforce(member).catch(() => {});
     await welcome(member).catch((e) => console.error('[bienvenida]', e.message));
   },
 };
