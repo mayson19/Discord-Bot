@@ -22,12 +22,15 @@ const OWNER_PERMS = [P.ViewChannel, P.Connect, P.Speak, P.Stream, P.UseVAD, P.Mo
  */
 function adminRoles(guild, byId) {
   const top = guild.members.me.roles.highest;
-  const { crownRole } = db.getConfig(guild.id);
-  const yours = (r) => r.id === crownRole || (r.members.size > 0 && [...r.members.keys()].every((id) => id === guild.ownerId || id === byId));
-  const roles = [...guild.roles.cache.values()].filter((r) => r.id !== guild.id && !r.managed && r.permissions.has(ADMIN) && !yours(r));
+  // Solo se salta un rol si lo tienes únicamente tú (aunque sea el 👑: si lo comparte más gente, se cambia)
+  const yours = (r) => r.members.size > 0 && [...r.members.keys()].every((id) => id === guild.ownerId || id === byId);
+  const withAdmin = [...guild.roles.cache.values()].filter((r) => r.id !== guild.id && r.permissions.has(ADMIN));
+  const roles = withAdmin.filter((r) => !r.managed && !yours(r));
   return {
     ok: roles.filter((r) => r.comparePositionTo(top) < 0),
     blocked: roles.filter((r) => r.comparePositionTo(top) >= 0),
+    kept: withAdmin.filter((r) => !r.managed && yours(r)),
+    bots: withAdmin.filter((r) => r.managed),
   };
 }
 
@@ -87,8 +90,8 @@ async function ensurePrivateChannel(guild, s, ownerId) {
 
 /** Lo que va a pasar (para enseñarlo antes de confirmar). */
 function preview(guild, byId) {
-  const { ok, blocked } = adminRoles(guild, byId);
-  return { roles: ok, blocked, members: adminMembers(guild, ok), botIsAdmin: guild.members.me.permissions.has(ADMIN), done: Boolean(state(guild.id)) };
+  const { ok, blocked, kept, bots } = adminRoles(guild, byId);
+  return { roles: ok, blocked, kept, bots, isOwner: byId === guild.ownerId, members: adminMembers(guild, ok), botIsAdmin: guild.members.me.permissions.has(ADMIN), done: Boolean(state(guild.id)) };
 }
 
 /** Hace el cambio. by = quien lo pide (se le deja entrar en la call privada). */

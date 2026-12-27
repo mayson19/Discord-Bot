@@ -32,17 +32,30 @@ module.exports = {
 
     await guild.members.fetch().catch(() => {});
     const p = ex.preview(guild, interaction.user.id);
-    if (!p.roles.length && !p.blocked.length) return interaction.reply({ content: 'ℹ️ Ningún rol tiene **Administrador** ahora mismo.', flags: MessageFlags.Ephemeral });
+    if (!p.roles.length && !p.blocked.length) {
+      const lines = [
+        ...p.kept.map((r) => `• <@&${r.id}>: solo lo tienes tú, se queda como está.`),
+        ...p.bots.map((r) => `• <@&${r.id}>: es el rol de un bot, no se puede cambiar.`),
+      ];
+      return interaction.reply({
+        content: `ℹ️ No hay nadie más con **Administrador** por un rol.${lines.length ? `\nRoles con Administrador que he visto:\n${lines.join('\n')}` : ''}\n`
+          + 'Si alguien entra igualmente en todo, puede ser porque es **el dueño del servidor** (ese siempre lo puede todo) o porque tiene un permiso concreto en esa call.',
+        flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] },
+      });
+    }
     const embed = new EmbedBuilder().setColor(0xf87171).setTitle('🛡️ Quitar Administrador')
       .setDescription('Estos roles **pierden Administrador** y pasan a tener **todos los demás permisos**: pueden hacer lo mismo que ahora (banear, gestionar canales y roles, mover gente…), pero ya no se saltan los permisos de las calls.\n'
         + `Se crea la call **🔊 ${ex.PRIVATE_NAME}**, cerrada para ellos (y si entran de alguna forma, el bot les echa). Tú sí puedes entrar.\n`
         + 'En los canales privados y en los que solo escribe el bot se les da acceso, como tenían con Administrador.\n'
-        + 'Tu rol 👑 (y los roles que solo tienes tú) se quedan como están.\n'
+        + 'Los roles que solo tienes tú se quedan como están. Si el 👑 lo tiene más gente, también cambia (tú, como dueño, no pierdes nada).\n'
         + 'Se puede deshacer con `/admins restaurar`.')
       .addFields(
         { name: `Roles que cambian (${p.roles.length})`, value: p.roles.map((r) => `<@&${r.id}>`).join(' ') || '—' },
         { name: `Personas afectadas (${p.members.length})`, value: p.members.map((m) => `<@${m.id}>`).join(' ').slice(0, 1000) || '—' },
       );
+    if (!p.isOwner && p.roles.some((r) => interaction.member.roles.cache.has(r.id))) {
+      embed.addFields({ name: '⚠️ Tú también pierdes Administrador', value: 'No eres el dueño del servidor y tienes uno de estos roles. Te quedan todos los demás permisos y la call privada sigue abierta para ti.' });
+    }
     if (p.blocked.length) embed.addFields({ name: '⚠️ No puedo cambiar estos (están por encima de mi rol)', value: `${p.blocked.map((r) => `<@&${r.id}>`).join(' ')}\nSube el rol del bot por encima de ellos en Ajustes del servidor → Roles y vuelve a usar el comando.` });
     if (!p.botIsAdmin) embed.addFields({ name: '⚠️ El bot no tiene Administrador', value: 'Solo puedo darles los permisos que yo tengo. Para que les quede todo, dale Administrador al rol del bot antes.' });
     return interaction.reply({ embeds: [embed], components: p.roles.length ? [buttons('si', 'Sí, quitar Administrador')] : [], flags: MessageFlags.Ephemeral, allowedMentions: { parse: [] } });
