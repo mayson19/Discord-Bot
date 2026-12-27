@@ -3,6 +3,8 @@ const db = require('./db');
 const { log } = require('./log');
 
 const key = (guildId) => `motes:${guildId}`;
+// Cambios de apodo hechos por el bot que el chivato no debe publicar
+const quiet = new Set();
 
 /** { userId: { nick, by, at } } */
 const list = (guildId) => db.getMeta(key(guildId)) ?? {};
@@ -41,7 +43,10 @@ async function remove(guild, userId, by, reset = true) {
   delete all[userId];
   db.setMeta(key(guild.id), all);
   const member = guild.members.cache.get(userId) ?? await guild.members.fetch(userId).catch(() => null);
-  if (reset && member && !cannotChange(member) && member.nickname === entry.nick) await member.setNickname(null, 'Mote fijo quitado').catch(() => {});
+  if (reset && member && !cannotChange(member) && member.nickname === entry.nick) {
+    quiet.add(userId);
+    await member.setNickname(null, 'Mote fijo quitado').catch(() => quiet.delete(userId));
+  }
   log(guild, { title: '🏷️ Mote fijo quitado', text: `<@${userId}> (era **${entry.nick}**)`, user: by, type: 'info' });
   return entry;
 }
@@ -56,4 +61,4 @@ async function enforceAll(guild) {
   return changed;
 }
 
-module.exports = { list, lockedNick, cannotChange, enforce, set, remove, enforceAll };
+module.exports = { quiet, list, lockedNick, cannotChange, enforce, set, remove, enforceAll };

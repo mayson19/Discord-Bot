@@ -38,6 +38,8 @@ const DEFAULT_CONFIG = {
   betsEnabled: true, // apuestas con fichas en las partidas
   mvpBonus: 100, // puntos extra para el MVP de cada partida (0 = sin bonus)
   seasonsAuto: true, // cerrar la temporada sola cada mes
+  chivatoChannel: null, // #🕵️-chivato: quién se cambia la foto o el nombre (lo crea el bot)
+  chivatoEnabled: true,
   tournamentsChannel: null, // #🏁-torneos: resultados de torneos aprobados (lo crea el bot)
   tournamentReviewChannel: null, // canal privado donde el staff aprueba los resultados de torneos
   skillTiers: [], // niveles para los equipos equilibrados, de mejor a peor: [[ids del nivel 1], [ids del nivel 2], …]

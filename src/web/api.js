@@ -199,7 +199,7 @@ async function chipsRanking({ guild }) {
 
 const CONFIG_FIELDS = {
   winPoints: ['int', 0, 1e6], lossPoints: ['int', 0, 1e6], roundPoints: ['int', 0, 1e6], streakFrom: ['int', 2, 100], streakBonus: ['int', 0, 1e6],
-  mvpBonus: ['int', 0, 1e6], betsEnabled: ['bool'], welcomeEnabled: ['bool'], seasonsAuto: ['bool'],
+  mvpBonus: ['int', 0, 1e6], betsEnabled: ['bool'], welcomeEnabled: ['bool'], seasonsAuto: ['bool'], chivatoEnabled: ['bool'],
   staffRoles: ['roles'], playerRoles: ['roles'], managerRoles: ['roles'], callRoles: ['roles'], top3Role: ['role'], crownRole: ['role'],
   welcomeChannel: ['channel'], logChannel: ['channel'], backupChannel: ['channel'], gamesChannel: ['channel'], hallChannel: ['channel'],
 };

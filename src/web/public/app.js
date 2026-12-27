@@ -721,6 +721,7 @@ const ADMIN_TABS = {
     const c = d.config;
     const sw = (k, t, s) => `<label class="switch"><span><b>${t}</b><small>${s}</small></span><input type="checkbox" data-sw="${k}" ${c[k] ? 'checked' : ''}></label>`;
     el.innerHTML = `<div class="grid g-home"><section class="card"><h2>✨ Activar y desactivar</h2><div class="list">
+      ${sw('chivatoEnabled', '🕵️ Chivato', 'Publica en #🕵️-chivato quién se cambia la foto o el nombre')}
       ${sw('seasonsAuto', '🗓️ Temporada mensual', 'El día 1 de cada mes se guarda el podio y la tabla vuelve a 0')}
       ${sw('betsEnabled', '🎰 Apuestas con fichas', 'Botones de apostar en cada partida')}
       ${sw('welcomeEnabled', '👋 Bienvenidas con imagen', d.membersIntent ? 'Cuando entra alguien nuevo' : '⚠️ Falta activar Server Members Intent en el Developer Portal')}</div>
