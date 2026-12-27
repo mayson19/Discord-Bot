@@ -6,5 +6,7 @@ module.exports = {
   async execute(oldState, newState) {
     await onVoiceStateUpdate(oldState, newState);
     await onJoinElsewhere(oldState, newState);
+    // Castigo: si un castigado se mete en otra call, vuelve al castigo
+    await require('../punish').onVoice(oldState, newState).catch((e) => console.error('[castigo]', e.message));
   },
 };

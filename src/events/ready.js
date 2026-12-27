@@ -59,6 +59,9 @@ module.exports = {
     }
     // #🕵️-chivato
     await require('../chivato').ensureChivatoChannel(guild).catch((err) => console.error('❌ No pude crear #🕵️-chivato:', err.message));
+    // Castigos: la call y los temporizadores pendientes
+    await require('../punish').ensureCastigoChannel(guild).catch((err) => console.error('❌ No pude crear la call de castigo:', err.message));
+    await require('../punish').resume(guild).catch((err) => console.error('[castigo]', err.message));
     // Motes fijos: se ponen a quien se los haya cambiado con el bot apagado
     require('../nicknames').enforceAll(guild).then((n) => n && console.log(`🏷️ ${n} mote(s) fijo(s) puesto(s) otra vez.`)).catch((e) => console.error('[motes]', e.message));
     const crown = ensureCrownRole(guild);
