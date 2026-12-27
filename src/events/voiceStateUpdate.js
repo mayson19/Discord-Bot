@@ -8,5 +8,7 @@ module.exports = {
     await onJoinElsewhere(oldState, newState);
     // Castigo: si un castigado se mete en otra call, vuelve al castigo
     await require('../punish').onVoice(oldState, newState).catch((e) => console.error('[castigo]', e.message));
+    // Call privada (/admins quitar): si entra alguien que no puede, fuera
+    await require('../exAdmins').onVoice(oldState, newState).catch((e) => console.error('[admins]', e.message));
   },
 };

@@ -82,5 +82,7 @@ module.exports = {
     // Panel web (si está configurado en el .env)
     if (!client.web) client.web = startWeb(client);
     console.log(client.membersIntent ? '👋 Bienvenidas activadas.' : '👋 Bienvenidas desactivadas (falta «Server Members Intent» en el Developer Portal).');
+    // /admins quitar: los paneles rehacen sus permisos al arrancar; se vuelve a abrir el acceso a los ex-admins
+    require('../exAdmins').resync(guild).catch((e) => console.error('[admins]', e.message));
   },
 };
